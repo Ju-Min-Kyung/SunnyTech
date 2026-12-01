@@ -1,0 +1,139 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "SunnyTech",
+    "version": "0.1.0",
+    "description": "초기 화면 연동용 초안"
+  },
+  "paths": {
+    "/api/v1/plants/{plantId}/generation": {
+      "get": {
+        "operationId": "getPlantGeneration",
+        "responses": {
+          "200": {
+            "description": "요청 기간의 확정 발전 실적",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "plantId",
+                    "from",
+                    "to",
+                    "generationKwh",
+                    "source"
+                  ],
+                  "properties": {
+                    "plantId": {
+                      "type": "string"
+                    },
+                    "from": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "to": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "generationKwh": {
+                      "type": "number",
+                      "minimum": 0,
+                      "nullable": true
+                    },
+                    "source": {
+                      "type": "string",
+                      "enum": [
+                        "MEASURED",
+                        "SIMULATED"
+                      ]
+                    }
+                  }
+                },
+                "example": {
+                  "plantId": "demo-plant-01",
+                  "from": "2026-11-01T00:00:00+09:00",
+                  "to": "2026-11-02T00:00:00+09:00",
+                  "generationKwh": 128.4,
+                  "source": "SIMULATED"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "plantId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/portfolio": {
+      "get": {
+        "operationId": "getPortfolio",
+        "responses": {
+          "200": {
+            "description": "현재 모의투자 계좌 요약",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "availableCashKrw",
+                    "paidDividendsKrw",
+                    "realizedPnlKrw",
+                    "unrealizedPnlKrw"
+                  ],
+                  "properties": {
+                    "availableCashKrw": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "paidDividendsKrw": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "realizedPnlKrw": {
+                      "type": "integer"
+                    },
+                    "unrealizedPnlKrw": {
+                      "type": "integer"
+                    }
+                  }
+                },
+                "example": {
+                  "availableCashKrw": 980000,
+                  "paidDividendsKrw": 1200,
+                  "realizedPnlKrw": 0,
+                  "unrealizedPnlKrw": -400
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
