@@ -8,7 +8,15 @@ if [[ $# -gt 1 || ( $# -eq 1 && $1 != --install-project-skills ) ]]; then
 fi
 
 command -v python3 >/dev/null || { echo "Python 3 is required." >&2; exit 1; }
+command -v npm >/dev/null || { echo "Install Node.js 22 with npm." >&2; exit 1; }
+command -v java >/dev/null || [[ -x "${JAVA_HOME:-}/bin/java" ]] || {
+  echo "Install JDK 17." >&2
+  exit 1
+}
+
 scripts/verify.sh
+(cd frontend && npm ci)
+(cd backend && ./gradlew spotlessCheck)
 
 if [[ $# -eq 1 ]]; then
   for source in docs/agent-skills/*; do
