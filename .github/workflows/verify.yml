@@ -24,6 +24,7 @@ jobs:
           distribution: temurin
           java-version: '17'
       - run: ./gradlew spotlessCheck
+      - run: ./gradlew :api:bootJar :batch:bootJar
 
   frontend-format:
     runs-on: ubuntu-latest
