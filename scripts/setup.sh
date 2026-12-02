@@ -14,21 +14,9 @@ command -v java >/dev/null || [[ -x "${JAVA_HOME:-}/bin/java" ]] || {
   exit 1
 }
 
+if [[ $# -eq 1 ]]; then
+  echo "Project skills and agents are already included in this checkout."
+fi
 scripts/verify.sh
 (cd frontend && npm ci)
 (cd backend && ./gradlew spotlessCheck)
-
-if [[ $# -eq 1 ]]; then
-  for source in docs/agent-skills/*; do
-    target=".agents/skills/${source##*/}"
-    mkdir -p "$target"
-    if [[ -e "$target/SKILL.md" || -L "$target/SKILL.md" ]]; then
-      cmp -s "$source/SKILL.md" "$target/SKILL.md" || {
-        echo "Existing skill differs: $target/SKILL.md" >&2
-        exit 1
-      }
-    else
-      cp -n "$source/SKILL.md" "$target/SKILL.md"
-    fi
-  done
-fi

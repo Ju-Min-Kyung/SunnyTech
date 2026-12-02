@@ -24,6 +24,7 @@ jobs:
           distribution: temurin
           java-version: '17'
       - run: ./gradlew spotlessCheck
+      - run: ./gradlew :api:bootJar :batch:bootJar
 
   frontend-format:
     runs-on: ubuntu-latest
@@ -37,3 +38,4 @@ jobs:
           node-version: '22'
       - run: npm ci
       - run: npm run format:check
+      - run: npm run lint
