@@ -1,0 +1,275 @@
+erDiagram
+    direction LR
+    plant ||--|{ plant_cost : "운영비 적용"
+    plant ||--o| product : "최대 한 번 발행"
+    product ||--o{ product_price : "거래 조건 이력"
+    plant {
+        BIGINT id PK
+        VARCHAR source_code
+        VARCHAR external_id
+        VARCHAR name
+        VARCHAR description
+        VARCHAR region
+        DECIMAL capacity_kw
+        DECIMAL rec_weight
+        VARCHAR status
+        DATETIME created_at
+        DATETIME updated_at
+    }
+    plant_cost {
+        BIGINT plant_id PK, FK
+        DATE effective_month PK
+        BIGINT monthly_cost_krw
+    }
+    product {
+        BIGINT id PK
+        BIGINT plant_id FK, UK
+        DATE operation_start_date
+        DATE operation_end_date
+        BIGINT target_initial_price_krw
+        DECIMAL discount_rate_pct
+        BIGINT total_issued_units
+        VARCHAR status
+        VARCHAR current_version FK
+        DATETIME issued_at
+        BIGINT last_trade_seq
+        DATETIME updated_at
+    }
+    product_price {
+        BIGINT product_id PK, FK
+        VARCHAR version PK
+        BIGINT valuation_id FK
+        BIGINT unit_price_krw
+        VARCHAR product_status
+        VARCHAR change_reason
+        DATETIME effective_at
+        DATETIME valid_until_at
+    }
+
+    member |o--o| account : "개인 계좌"
+    product |o--o{ account : "플랫폼 계좌"
+    account ||--o{ holding : "보유"
+    product ||--o{ holding : "조각"
+    account ||--o{ trade : "개인 체결"
+    member ||--o{ trade : "요청"
+    product_price ||--o{ trade : "체결 버전"
+    member {
+        BIGINT id PK
+        VARCHAR email UK
+        VARCHAR password_hash
+        VARCHAR role
+    }
+    account {
+        BIGINT id PK
+        BIGINT member_id FK, UK
+        BIGINT product_id FK
+        VARCHAR kind
+        BIGINT initial_cash_krw
+        BIGINT balance_krw
+    }
+    holding {
+        BIGINT account_id PK, FK
+        BIGINT product_id PK, FK
+        BIGINT quantity
+        BIGINT acquisition_cost_krw
+    }
+    trade {
+        BIGINT id PK
+        BIGINT member_id FK
+        BIGINT account_id FK
+        BIGINT product_id FK
+        VARCHAR price_version FK
+        BIGINT trade_seq
+        VARCHAR idempotency_key
+        VARCHAR side
+        BIGINT quantity
+        BIGINT unit_price_krw
+        BIGINT amount_krw
+        BIGINT acquisition_cost_krw
+        BIGINT realized_pnl_krw
+        BIGINT remaining_cash_krw
+        BIGINT holding_quantity
+        DATETIME executed_at
+    }
+
+    ledger_event ||--o{ cash_entry : "자금 이동"
+    ledger_event ||--o{ unit_entry : "조각 이동"
+    account ||--o{ cash_entry : "입출금"
+    holding ||--o{ unit_entry : "수량 증감"
+    trade |o--|| ledger_event : "체결"
+    dividend |o--o| ledger_event : "지급"
+    settlement |o--o| ledger_event : "월 재원 생성"
+    ledger_event {
+        BIGINT id PK
+        VARCHAR kind
+        BIGINT trade_id FK, UK
+        BIGINT dividend_id FK, UK
+        BIGINT settlement_id FK, UK
+        BIGINT funded_account_id FK, UK
+        BIGINT issued_product_id FK, UK
+        DATETIME created_at
+    }
+    cash_entry {
+        BIGINT id PK
+        BIGINT event_id FK
+        BIGINT account_id FK
+        BIGINT delta_krw
+        BIGINT balance_after_krw
+        DATETIME created_at
+    }
+    unit_entry {
+        BIGINT id PK
+        BIGINT event_id FK
+        BIGINT account_id FK
+        BIGINT product_id FK
+        BIGINT delta_units
+        BIGINT quantity_after
+        DATETIME created_at
+    }
+
+    import_job ||--o{ observation : "검증 후 반영"
+    plant |o--o{ observation : "설비 관측"
+    observation }o..o{ generation_hour : "집계 입력 ID"
+    plant ||--o{ generation_hour : "시간별 계측 합계"
+    plant ||--o{ plant_month : "월별 집계"
+    import_job {
+        BIGINT id PK
+        VARCHAR data_source
+        VARCHAR mode
+        VARCHAR file_id
+        DATE from_date
+        DATE to_date
+        VARCHAR status
+        VARCHAR active_range_key UK
+        JSON counts_json
+        VARCHAR failure_code
+        DATETIME requested_at
+        DATETIME started_at
+        DATETIME completed_at
+    }
+    observation {
+        BIGINT id PK
+        BIGINT import_id FK
+        BIGINT plant_id FK
+        VARCHAR source_code
+        VARCHAR series_key
+        VARCHAR region
+        VARCHAR metric
+        DATETIME period_at
+        DATETIME period_end_at
+        DATETIME received_at
+        BIGINT revision
+        DATETIME published_at
+        DECIMAL value_decimal
+        VARCHAR unit
+        DECIMAL volume_decimal
+        VARCHAR data_type
+        VARCHAR data_status
+    }
+    generation_hour {
+        BIGINT id PK
+        BIGINT plant_id FK
+        DATETIME hour_at
+        BIGINT revision
+        DECIMAL generation_kwh
+        VARCHAR method
+        JSON inputs_json
+        VARCHAR data_type
+        VARCHAR data_status
+        DATETIME data_as_of
+    }
+    plant_month {
+        BIGINT id PK
+        BIGINT plant_id FK
+        DATE target_month
+        BIGINT revision
+        DECIMAL generation_kwh
+        DECIMAL weighted_smp_decimal
+        BIGINT smp_revenue_krw
+        DECIMAL rec_quantity_decimal
+        DECIMAL rec_price_decimal
+        BIGINT rec_revenue_krw
+        BIGINT operating_cost_krw
+        JSON inputs_json
+        VARCHAR data_type
+        VARCHAR data_status
+        DATETIME data_as_of
+        BOOLEAN settlement_eligible
+    }
+
+    plant ||--o{ forecast : "예측 기준"
+    forecast ||--|{ forecast_month : "월별 결과"
+    forecast ||--o{ valuation : "DCF 입력"
+    product ||--o{ valuation : "평가 이력"
+    valuation ||--o{ product_price : "가격 근거"
+    forecast {
+        BIGINT id PK
+        BIGINT plant_id FK
+        DATETIME as_of
+        DATETIME data_as_of
+        DATE start_month
+        BIGINT horizon_months
+        VARCHAR model_version
+        VARCHAR input_hash UK
+        JSON inputs_json
+        JSON assumptions_json
+        JSON warnings_json
+    }
+    forecast_month {
+        BIGINT forecast_id PK, FK
+        DATE target_month PK
+        DECIMAL generation_kwh
+        DECIMAL smp_price_decimal
+        DECIMAL rec_price_decimal
+    }
+    valuation {
+        BIGINT id PK
+        BIGINT product_id FK
+        BIGINT forecast_id FK
+        BIGINT estimated_plant_value_krw
+        DECIMAL discount_rate_pct
+        DECIMAL remaining_years_decimal
+        JSON assumptions_json
+        DATETIME valued_at
+        BIGINT annual_dividend_per_unit_krw
+        VARCHAR risk_level
+        JSON risk_json
+        JSON explanation_json
+        VARCHAR analysis_status
+        DATETIME generated_at
+    }
+
+    product ||--o{ settlement : "월별 정산"
+    plant_month |o--o| settlement : "확정 입력"
+    settlement ||--o{ dividend : "기준일 권리"
+    account ||--o{ dividend : "개인 수령"
+    settlement {
+        BIGINT id PK
+        BIGINT product_id FK
+        DATE settlement_month
+        BIGINT plant_month_id FK
+        DATETIME record_at
+        BIGINT cutoff_trade_seq
+        DATETIME snapshot_fixed_at
+        BIGINT total_issued_units
+        BIGINT platform_units
+        BIGINT distributable_income_krw
+        BIGINT platform_amount_krw
+        BIGINT rounding_remainder_krw
+        VARCHAR status
+        JSON missing_sources_json
+    }
+    dividend {
+        BIGINT id PK
+        BIGINT settlement_id FK
+        BIGINT account_id FK
+        BIGINT snapshot_units
+        BIGINT scheduled_amount_krw
+        BIGINT paid_amount_krw
+        VARCHAR status
+        DATETIME paid_at
+    }
+    product ||--o{ trade : "거래 상품"
+    product_price |o--o| product : "현재 적용 버전"
+    account |o--o| ledger_event : "초기 자금"
+    product |o--o| ledger_event : "최초 발행"
