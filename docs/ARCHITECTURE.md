@@ -12,4 +12,4 @@
 - `backend/batch`는 필요할 때 실행하고 종료한다. 수집·정제와 정산·지급은 별개의 Spring Batch Job으로 구현한다. 스케줄러가 작업명과 대상 기간을 지정하며 수집 재실행은 지급을 호출하지 않는다.
 - `ai/`는 집계 결과를 읽어 예측을 갱신한다. 정산은 필수 월 자료가 완비됐을 때 진행한다.
 
-`backend/`에서 `./gradlew :api:bootJar :batch:bootJar`로 독립 실행 JAR을 만든다. 개발 시 API는 `./gradlew :api:bootRun`으로 시작한다. 배치는 MySQL 접속 환경 변수 `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME`, `SPRING_DATASOURCE_PASSWORD`와 Batch 메타데이터 테이블을 준비한 뒤 `./gradlew :batch:bootRun`으로 시작한다. 현재는 두 앱의 진입점만 있다.
+`backend/`에서 `./gradlew :api:bootJar :batch:bootJar`로 독립 실행 JAR을 만든다. 개발 시 API는 `./gradlew :api:bootRun`으로 시작한다. 배치는 MySQL 접속 환경 변수 `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME`, `SPRING_DATASOURCE_PASSWORD`와 Batch 메타데이터 테이블을 준비한 뒤 `./gradlew :batch:bootRun`으로 시작한다. 팀 로컬 DB는 [MySQL Compose 실행 안내](../infra/mysql/README.md)에 따라 준비한다. 업무 테이블의 컬럼과 관계는 [최종 ERD](ERD.md), 발전량 수집 절차는 [남동발전 배치 안내](../backend/batch/KOEN.md)에 있다.
