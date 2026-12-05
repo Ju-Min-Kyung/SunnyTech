@@ -7,7 +7,7 @@ from datetime import datetime
 from pathlib import Path
 
 CONTRACT = Path(__file__).resolve().parents[1] / "docs" / "openapi.yaml"
-FIELD_TYPES = {"integer": (int,), "number": (int, float), "string": (str,)}
+FIELD_TYPES = {"integer": (int,), "number": (int, float), "boolean": (bool,), "string": (str,)}
 
 
 def check_example(schema, example):
