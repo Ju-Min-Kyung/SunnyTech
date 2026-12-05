@@ -8,7 +8,7 @@
 | 로그인 | POST /sessions | email, password | 200 · memberId, 세션 쿠키 | 제안 |
 | 상품 목록 | GET /plants | 없음 | 200 · items 배열. 각 항목은 plantId, name, region, capacityKw, unitPriceKrw | 제안 |
 | 상품 상세 | GET /plants/{plantId} | plantId | 200 · plantId, name, region, capacityKw, unitPriceKrw, priceVersion, availableUnits | 제안 |
-| 발전 실적 | GET /plants/{plantId}/generation | plantId, from, to | 200 · plantId, from, to, generationKwh, source | 계약 있음 |
+| 발전 실적 | GET /plants/{plantId}/generation | plantId, from, to, granularity | 200 · totalGenerationKwh, dataStatus, dataAsOf, items | 계약 있음 |
 | AI 분석 | GET /plants/{plantId}/analysis | plantId, horizonMonths(1·3·6·12), units(양의 정수) | 200 · asOf, forecastGenerationKwh, estimatedDividendKrw, estimatedUnitValueKrw, explanation | 제안 |
 | 매수·환매 | POST /trades | Idempotency-Key 헤더, plantId, side, quantity, priceVersion | 201 · tradeId, executedAt, quantity, unitPriceKrw, amountKrw | 제안 |
 | 거래 내역 | GET /trades | 로그인 계좌 | 200 · items 배열. tradeId, plantId, side, quantity, amountKrw, executedAt | 제안 |
@@ -30,13 +30,13 @@ AI 서버는 asOf까지 공개된 자료로 예측하고 산식으로 예상 배
 
 ## 발전 실적 조회
 
-예시 요청은 `GET /api/v1/plants/demo-plant-01/generation?from=2025-04-01T00:00:00Z&to=2025-04-02T00:00:00Z`이다. 반환값은 기간 합계 한 건이다. 기간 경계는 시작 포함·종료 제외를 제안한다.
+공개 요청 예시 (한국시간 시작일 포함, 종료일 제외)
 
-```json
-{"plantId":"demo-plant-01","from":"2025-04-01T00:00:00Z","to":"2025-04-02T00:00:00Z","generationKwh":128.4,"source":"SIMULATED"}
+```http
+GET /api/v1/plants/2/generation?from=2026-11-01&to=2026-12-01&granularity=DAILY
 ```
 
-지역 실적으로 환산한 발전량은 SIMULATED, 개별 발전소에서 측정한 값은 MEASURED다. 결측은 null, 실제 발전량이 0이면 숫자 0을 사용한다. 발전소 10곳은 같은 경로에서 plantId로 구분한다.
+기본 TOTAL은 기간 합계와 빈 items를 반환한다. HOURLY(최대 31일), DAILY(1년), MONTHLY 및 TOTAL(5년)을 지원한다. 실측값을 합산하며 하루 중 일부 시간이 비면 PARTIAL, 전체가 비면 UNAVAILABLE과 null, 실제 무발전은 0이다. dataAsOf는 조회 범위에서 마지막 유효 관측의 한국 날짜다.
 
 ## 거래 요청 예시
 
