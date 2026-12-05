@@ -19,7 +19,11 @@ def check_example(schema, example):
         field = properties[name]
         if value is None and field.get("nullable"):
             continue
-        if type(value) not in FIELD_TYPES[field["type"]]:
+        if field["type"] == "array" and isinstance(value, list):
+            for item in value:
+                check_example(field["items"], item)
+            continue
+        if type(value) not in FIELD_TYPES.get(field["type"], ()):
             raise ValueError(f"{name}: unexpected type")
         if "minimum" in field and value < field["minimum"]:
             raise ValueError(f"{name}: below minimum")
