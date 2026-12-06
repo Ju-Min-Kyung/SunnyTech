@@ -1,5 +1,11 @@
-package com.sunnytech.api.generation;
+package com.sunnytech.api.generation.service;
 
+import com.sunnytech.api.generation.GenerationGranularity;
+import com.sunnytech.api.generation.dto.GenerationResponse;
+import com.sunnytech.api.generation.repository.GenerationRepository;
+import com.sunnytech.api.generation.repository.GenerationRepository.Bucket;
+import com.sunnytech.api.global.exception.BusinessException;
+import com.sunnytech.api.global.exception.ErrorCode;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -7,57 +13,33 @@ import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
-class GenerationQuery {
-  private final JdbcTemplate jdbc;
+public class GenerationService {
+  private final GenerationRepository repository;
 
-  GenerationQuery(JdbcTemplate jdbc) {
-    this.jdbc = jdbc;
+  GenerationService(GenerationRepository repository) {
+    this.repository = repository;
   }
-
-  private record Bucket(LocalDateTime latest, long hours, BigDecimal kwh) {}
 
   @Transactional(readOnly = true)
   public GenerationResponse read(
-      long plantId, LocalDate from, LocalDate to, Granularity granularity) {
+      long plantId, LocalDate from, LocalDate to, GenerationGranularity granularity) {
     if (plantId <= 0
         || from.getYear() < 1000
         || to.getYear() > 9999
         || !from.isBefore(to)
-        || to.isAfter(granularity.limit(from))) {
-      throw new InvalidPeriod();
+        || to.isAfter(granularity.maxEndDate(from))) {
+      throw new BusinessException(ErrorCode.INVALID_PERIOD);
     }
-    if (!Boolean.TRUE.equals(
-        jdbc.queryForObject(
-            "SELECT EXISTS(SELECT 1 FROM plant WHERE id = ?)", Boolean.class, plantId))) {
-      throw new PlantNotFound();
+    if (!repository.plantExists(plantId)) {
+      throw new BusinessException(ErrorCode.PLANT_NOT_FOUND);
     }
     var start = from.atStartOfDay();
     var end = to.atStartOfDay();
-    // The importer stores KST interval starts in MySQL DATETIME.
-    var sql =
-        """
-        SELECT MAX(hour_at) AS latest, COUNT(*) AS hours_known, SUM(generation_kwh) AS kwh
-          FROM generation_hourly
-         WHERE plant_id = ? AND hour_at >= ? AND hour_at < ?
-           AND data_status = 'COMPLETE' AND generation_kwh IS NOT NULL
-        """
-            + granularity.grouping;
-    var buckets =
-        jdbc.query(
-            sql,
-            (rs, n) ->
-                new Bucket(
-                    rs.getObject("latest", LocalDateTime.class),
-                    rs.getLong("hours_known"),
-                    rs.getBigDecimal("kwh")),
-            plantId,
-            start,
-            end);
+    var buckets = repository.findBuckets(plantId, start, end, granularity);
     var byPeriod = new HashMap<String, Bucket>();
     long known = 0;
     BigDecimal total = BigDecimal.ZERO;
@@ -70,7 +52,7 @@ class GenerationQuery {
       byPeriod.put(granularity.period(bucket.latest()), bucket);
     }
     List<GenerationResponse.Item> items = new ArrayList<>();
-    if (granularity != Granularity.TOTAL) {
+    if (granularity != GenerationGranularity.TOTAL) {
       for (var cursor = start; cursor.isBefore(end); ) {
         var next = granularity.next(cursor);
         var period = granularity.period(cursor);
@@ -102,7 +84,3 @@ class GenerationQuery {
     return known == expected ? "COMPLETE" : "PARTIAL";
   }
 }
-
-class InvalidPeriod extends RuntimeException {}
-
-class PlantNotFound extends RuntimeException {}
