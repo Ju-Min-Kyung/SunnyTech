@@ -1,6 +1,9 @@
 name: Verify contracts
 
-on: [push, pull_request]
+on:
+  push:
+    branches: [dev]
+  pull_request:
 
 permissions:
   contents: read
@@ -19,11 +22,49 @@ jobs:
         working-directory: backend
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Select backend tests by changed paths
+        id: tests
+        working-directory: .
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          api=false
+          batch=false
+          range="$BASE..$HEAD"
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            range="$BASE...$HEAD"
+          fi
+          if git diff --no-renames --name-only -z "$range" -- > "$RUNNER_TEMP/changed-paths"; then
+            while IFS= read -r -d '' path; do
+              case "$path" in
+                backend/api/src/main/resources/db/*) api=true; batch=true ;;
+                backend/api/*) api=true ;;
+                backend/batch/*) batch=true ;;
+                frontend/*) ;;
+                *) api=true; batch=true ;;
+              esac
+            done < "$RUNNER_TEMP/changed-paths"
+          else
+            # A first push or a force push may have no accessible comparison base.
+            api=true
+            batch=true
+          fi
+          echo "api=$api" >> "$GITHUB_OUTPUT"
+          echo "batch=$batch" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
       - run: ./gradlew spotlessCheck
+      - name: Test API
+        if: steps.tests.outputs.api == 'true'
+        run: ./gradlew :api:test
+      - name: Test batch
+        if: steps.tests.outputs.batch == 'true'
+        run: ./gradlew :batch:test
       - run: ./gradlew :api:bootJar :batch:bootJar
 
   frontend-format:
