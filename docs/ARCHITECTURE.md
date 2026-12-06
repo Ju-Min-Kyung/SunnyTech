@@ -12,4 +12,19 @@
 - `backend/batch`는 필요할 때 실행하고 종료한다. 수집·정제와 정산·지급은 별개의 Spring Batch Job으로 구현한다. 스케줄러가 작업명과 대상 기간을 지정하며 수집 재실행은 지급을 호출하지 않는다.
 - `ai/`는 집계 결과를 읽어 예측을 갱신한다. 정산은 필수 월 자료가 완비됐을 때 진행한다.
 
+## 백엔드 의존 규칙
+
+API는 `generation`, `revenue`처럼 도메인별로 나눈다. 각 도메인 안에서 필요한 역할만 만든다. 예를 들어 발전 수익 조회는 `RevenueController → RevenueService → RevenueRepository` 순서로 요청을 처리한다.
+
+| 역할 | 위치와 책임 |
+| --- | --- |
+| 컨트롤러 | `<도메인>.controller`에 둔다. HTTP 입력을 해석하고 서비스를 호출해 응답을 반환한다. 저장소 호출과 SQL 실행은 금지한다. |
+| 서비스 | `<도메인>.service`에 둔다. 업무 규칙을 판단하고 여러 쓰기를 원자적으로 처리해야 할 때 트랜잭션 경계를 소유한다. 컨트롤러에 의존하지 않는다. |
+| 저장소 | `<도메인>.repository`에 둔다. JDBC 접근과 결과 매핑을 담당한다. 서비스나 컨트롤러를 호출하지 않는다. 저장소 인터페이스는 구현을 교체할 필요가 생길 때 도입한다. |
+| 데이터와 공통 처리 | 요청·응답 타입은 `<도메인>.dto`, 집계 단위 등 업무 개념은 도메인에 둔다. 공통 예외 타입은 `global.exception`, HTTP 오류 응답 변환은 `global.GlobalExceptionHandler`가 담당한다. |
+
+서비스와 저장소는 컨트롤러, Spring Web·HTTP, Servlet 타입을 직접 참조하지 않는다. JDBC와 DataSource 참조는 API 저장소 패키지 안에 둔다. API 도메인 간 의존은 한 방향이어야 한다. 두 도메인이 서로의 구현을 필요로 하면 업무 책임과 호출 방향을 먼저 정한다. API와 배치는 서로의 운영 클래스를 참조하지 않는다. 배치의 수집·저장 작업에는 API의 컨트롤러 패키지 구조를 적용하지 않는다.
+
+두 모듈의 ArchUnit 테스트는 `backend/`에서 `./gradlew :api:test :batch:test`로 실행한다. 코드 의존 방향은 이 테스트에서 검증한다. 트랜잭션 원자성, 재시도 시 원장 중복 방지, 잔액·보유량 정합성은 [금융 규칙](BUSINESS_RULES.md)에 따른 시나리오 테스트로 검증한다.
+
 `backend/`에서 `./gradlew :api:bootJar :batch:bootJar`로 독립 실행 JAR을 만든다. 개발 시 API는 `./gradlew :api:bootRun`으로 시작한다. 배치는 MySQL 접속 환경 변수 `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME`, `SPRING_DATASOURCE_PASSWORD`와 Batch 메타데이터 테이블을 준비한 뒤 `./gradlew :batch:bootRun`으로 시작한다. 팀 로컬 DB는 [MySQL Compose 실행 안내](../infra/mysql/README.md)에 따라 준비한다. 업무 테이블의 컬럼과 관계는 [최종 ERD](ERD.md), 발전량 수집 절차는 [남동발전 배치 안내](../backend/batch/KOEN.md)에 있다.
