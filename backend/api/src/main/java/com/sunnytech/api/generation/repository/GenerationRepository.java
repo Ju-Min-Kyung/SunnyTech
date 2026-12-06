@@ -1,6 +1,6 @@
 package com.sunnytech.api.generation.repository;
 
-import com.sunnytech.api.generation.Granularity;
+import com.sunnytech.api.generation.GenerationGranularity;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -24,7 +24,7 @@ public class GenerationRepository {
   }
 
   public List<Bucket> findBuckets(
-      long plantId, LocalDateTime start, LocalDateTime end, Granularity granularity) {
+      long plantId, LocalDateTime start, LocalDateTime end, GenerationGranularity granularity) {
     String grouping =
         switch (granularity) {
           case TOTAL -> "";

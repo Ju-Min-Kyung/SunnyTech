@@ -6,13 +6,13 @@ import java.time.YearMonth;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 
-public enum Granularity {
+public enum GenerationGranularity {
   TOTAL,
   HOURLY,
   DAILY,
   MONTHLY;
 
-  public LocalDate limit(LocalDate from) {
+  public LocalDate maxEndDate(LocalDate from) {
     return switch (this) {
       case HOURLY -> from.plusDays(31);
       case DAILY -> from.plusYears(1);

@@ -1,6 +1,6 @@
 package com.sunnytech.api.generation.service;
 
-import com.sunnytech.api.generation.Granularity;
+import com.sunnytech.api.generation.GenerationGranularity;
 import com.sunnytech.api.generation.dto.GenerationResponse;
 import com.sunnytech.api.generation.repository.GenerationRepository;
 import com.sunnytech.api.generation.repository.GenerationRepository.Bucket;
@@ -26,12 +26,12 @@ public class GenerationService {
 
   @Transactional(readOnly = true)
   public GenerationResponse read(
-      long plantId, LocalDate from, LocalDate to, Granularity granularity) {
+      long plantId, LocalDate from, LocalDate to, GenerationGranularity granularity) {
     if (plantId <= 0
         || from.getYear() < 1000
         || to.getYear() > 9999
         || !from.isBefore(to)
-        || to.isAfter(granularity.limit(from))) {
+        || to.isAfter(granularity.maxEndDate(from))) {
       throw new BusinessException(ErrorCode.INVALID_PERIOD);
     }
     if (!repository.plantExists(plantId)) {
@@ -52,7 +52,7 @@ public class GenerationService {
       byPeriod.put(granularity.period(bucket.latest()), bucket);
     }
     List<GenerationResponse.Item> items = new ArrayList<>();
-    if (granularity != Granularity.TOTAL) {
+    if (granularity != GenerationGranularity.TOTAL) {
       for (var cursor = start; cursor.isBefore(end); ) {
         var next = granularity.next(cursor);
         var period = granularity.period(cursor);
