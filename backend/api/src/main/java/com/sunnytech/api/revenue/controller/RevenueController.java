@@ -1,17 +1,22 @@
-package com.sunnytech.api.revenue;
+package com.sunnytech.api.revenue.controller;
 
 import com.sunnytech.api.global.exception.CustomException;
 import com.sunnytech.api.global.exception.ErrorCode;
+import com.sunnytech.api.revenue.dto.RevenueResponse;
+import com.sunnytech.api.revenue.service.RevenueService;
 import java.time.YearMonth;
 import java.time.format.DateTimeParseException;
-import org.springframework.web.bind.annotation.*;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
 
 @RestController
 class RevenueController {
-  private final RevenueQuery query;
+  private final RevenueService service;
 
-  RevenueController(RevenueQuery query) {
-    this.query = query;
+  RevenueController(RevenueService service) {
+    this.service = service;
   }
 
   @GetMapping("/api/v1/plants/{plantId}/revenue")
@@ -19,12 +24,7 @@ class RevenueController {
       @PathVariable("plantId") long plantId,
       @RequestParam("fromMonth") String fromMonth,
       @RequestParam("toMonth") String toMonth) {
-    YearMonth from = parseMonth(fromMonth);
-    YearMonth to = parseMonth(toMonth);
-    if (plantId <= 0 || from.getYear() < 1000 || to.getYear() > 9999 || !from.isBefore(to)) {
-      throw new CustomException(ErrorCode.INVALID_PERIOD);
-    }
-    return query.read(plantId, from, to);
+    return service.read(plantId, parseMonth(fromMonth), parseMonth(toMonth));
   }
 
   private YearMonth parseMonth(String value) {
