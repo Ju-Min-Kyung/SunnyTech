@@ -1,5 +1,7 @@
 package com.sunnytech.api.revenue;
 
+import com.sunnytech.api.global.exception.CustomException;
+import com.sunnytech.api.global.exception.ErrorCode;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDateTime;
@@ -37,17 +39,21 @@ class RevenueQuery {
   @Transactional(readOnly = true)
   public RevenueResponse read(long plantId, YearMonth from, YearMonth to) {
     Plant plant =
-        jdbc.queryForObject(
-            """
-            SELECT market_region, rec_weight, monthly_cost_krw, issued_at FROM plant WHERE id = ?
-            """,
-            (rs, i) ->
-                new Plant(
-                    rs.getString(1),
-                    rs.getBigDecimal(2),
-                    rs.getBigDecimal(3),
-                    rs.getObject(4, LocalDateTime.class)),
-            plantId);
+        jdbc
+            .query(
+                """
+SELECT market_region, rec_weight, monthly_cost_krw, issued_at FROM plant WHERE id = ?
+""",
+                (rs, i) ->
+                    new Plant(
+                        rs.getString(1),
+                        rs.getBigDecimal(2),
+                        rs.getBigDecimal(3),
+                        rs.getObject(4, LocalDateTime.class)),
+                plantId)
+            .stream()
+            .findFirst()
+            .orElseThrow(() -> new CustomException(ErrorCode.PLANT_NOT_FOUND));
     LocalDateTime start = from.atDay(1).atStartOfDay();
     LocalDateTime end = to.atDay(1).atStartOfDay();
     // Months before issuance remain available for historical reference.

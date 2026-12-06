@@ -1,5 +1,7 @@
 package com.sunnytech.api.generation;
 
+import com.sunnytech.api.global.exception.CustomException;
+import com.sunnytech.api.global.exception.ErrorCode;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -29,12 +31,12 @@ class GenerationQuery {
         || to.getYear() > 9999
         || !from.isBefore(to)
         || to.isAfter(granularity.limit(from))) {
-      throw new InvalidPeriod();
+      throw new CustomException(ErrorCode.INVALID_PERIOD);
     }
     if (!Boolean.TRUE.equals(
         jdbc.queryForObject(
             "SELECT EXISTS(SELECT 1 FROM plant WHERE id = ?)", Boolean.class, plantId))) {
-      throw new PlantNotFound();
+      throw new CustomException(ErrorCode.PLANT_NOT_FOUND);
     }
     var start = from.atStartOfDay();
     var end = to.atStartOfDay();
@@ -102,7 +104,3 @@ class GenerationQuery {
     return known == expected ? "COMPLETE" : "PARTIAL";
   }
 }
-
-class InvalidPeriod extends RuntimeException {}
-
-class PlantNotFound extends RuntimeException {}
