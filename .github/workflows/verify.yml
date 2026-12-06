@@ -2,8 +2,11 @@ name: Verify contracts
 
 on:
   push:
-    branches: [dev]
+    branches: [dev, main]
   pull_request:
+
+env:
+  RELEASE: ${{ github.base_ref == 'main' || github.ref == 'refs/heads/main' }}
 
 permissions:
   contents: read
@@ -43,6 +46,7 @@ jobs:
           fetch-depth: 0
       - name: Select backend tests by changed paths
         id: tests
+        if: env.RELEASE != 'true'
         working-directory: .
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
@@ -76,6 +80,10 @@ jobs:
           distribution: temurin
           java-version: '17'
       - run: ./gradlew spotlessCheck
+        if: env.RELEASE != 'true'
+      - name: Run all backend verification tasks for release
+        if: env.RELEASE == 'true'
+        run: ./gradlew check
       - name: Test API
         if: steps.tests.outputs.api == 'true'
         run: ./gradlew :api:test
@@ -97,3 +105,6 @@ jobs:
       - run: npm ci
       - run: npm run format:check
       - run: npm run lint
+      - name: Run frontend tests for release
+        if: env.RELEASE == 'true'
+        run: npm run test --if-present
