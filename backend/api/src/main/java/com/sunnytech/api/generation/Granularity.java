@@ -6,19 +6,13 @@ import java.time.YearMonth;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 
-enum Granularity {
-  TOTAL(""),
-  HOURLY(" GROUP BY hour_at"),
-  DAILY(" GROUP BY CAST(hour_at AS DATE)"),
-  MONTHLY(" GROUP BY YEAR(hour_at), MONTH(hour_at)");
+public enum Granularity {
+  TOTAL,
+  HOURLY,
+  DAILY,
+  MONTHLY;
 
-  final String grouping;
-
-  Granularity(String grouping) {
-    this.grouping = grouping;
-  }
-
-  LocalDate limit(LocalDate from) {
+  public LocalDate limit(LocalDate from) {
     return switch (this) {
       case HOURLY -> from.plusDays(31);
       case DAILY -> from.plusYears(1);
@@ -26,7 +20,7 @@ enum Granularity {
     };
   }
 
-  LocalDateTime next(LocalDateTime start) {
+  public LocalDateTime next(LocalDateTime start) {
     return switch (this) {
       case HOURLY -> start.plusHours(1);
       case DAILY -> start.plusDays(1);
@@ -35,7 +29,7 @@ enum Granularity {
     };
   }
 
-  String period(LocalDateTime start) {
+  public String period(LocalDateTime start) {
     return switch (this) {
       case TOTAL -> "";
       case MONTHLY -> YearMonth.from(start).toString();

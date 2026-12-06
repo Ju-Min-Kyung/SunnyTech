@@ -1,10 +1,11 @@
-package com.sunnytech.api.generation;
+package com.sunnytech.api.generation.dto;
 
+import com.sunnytech.api.generation.Granularity;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
 
-record GenerationResponse(
+public record GenerationResponse(
     long plantId,
     LocalDate from,
     LocalDate to,
@@ -15,5 +16,5 @@ record GenerationResponse(
     LocalDate dataAsOf,
     BigDecimal totalGenerationKwh,
     List<Item> items) {
-  record Item(String period, BigDecimal generationKwh, String dataStatus) {}
+  public record Item(String period, BigDecimal generationKwh, String dataStatus) {}
 }

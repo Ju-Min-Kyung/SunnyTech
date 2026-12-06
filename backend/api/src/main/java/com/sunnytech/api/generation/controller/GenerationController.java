@@ -1,5 +1,8 @@
-package com.sunnytech.api.generation;
+package com.sunnytech.api.generation.controller;
 
+import com.sunnytech.api.generation.Granularity;
+import com.sunnytech.api.generation.dto.GenerationResponse;
+import com.sunnytech.api.generation.service.GenerationService;
 import java.time.LocalDate;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -9,10 +12,10 @@ import org.springframework.web.bind.annotation.RestController;
 
 @RestController
 class GenerationController {
-  private final GenerationQuery query;
+  private final GenerationService service;
 
-  GenerationController(GenerationQuery query) {
-    this.query = query;
+  GenerationController(GenerationService service) {
+    this.service = service;
   }
 
   @GetMapping("/api/v1/plants/{plantId}/generation")
@@ -21,6 +24,6 @@ class GenerationController {
       @RequestParam("from") @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
       @RequestParam("to") @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
       @RequestParam(name = "granularity", defaultValue = "TOTAL") Granularity granularity) {
-    return query.read(plantId, from, to, granularity);
+    return service.read(plantId, from, to, granularity);
   }
 }
