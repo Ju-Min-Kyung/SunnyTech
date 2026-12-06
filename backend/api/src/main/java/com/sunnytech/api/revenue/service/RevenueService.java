@@ -1,6 +1,6 @@
 package com.sunnytech.api.revenue.service;
 
-import com.sunnytech.api.global.exception.CustomException;
+import com.sunnytech.api.global.exception.BusinessException;
 import com.sunnytech.api.global.exception.ErrorCode;
 import com.sunnytech.api.revenue.dto.RevenueResponse;
 import com.sunnytech.api.revenue.repository.RevenueRepository;
@@ -28,12 +28,12 @@ public class RevenueService {
   @Transactional(readOnly = true)
   public RevenueResponse read(long plantId, YearMonth from, YearMonth to) {
     if (plantId <= 0 || from.getYear() < 1000 || to.getYear() > 9999 || !from.isBefore(to)) {
-      throw new CustomException(ErrorCode.INVALID_PERIOD);
+      throw new BusinessException(ErrorCode.INVALID_PERIOD);
     }
     Plant plant =
         repository
             .findPlant(plantId)
-            .orElseThrow(() -> new CustomException(ErrorCode.PLANT_NOT_FOUND));
+            .orElseThrow(() -> new BusinessException(ErrorCode.PLANT_NOT_FOUND));
     LocalDateTime start = from.atDay(1).atStartOfDay();
     LocalDateTime end = to.atDay(1).atStartOfDay();
     // Months before issuance remain available for historical reference.

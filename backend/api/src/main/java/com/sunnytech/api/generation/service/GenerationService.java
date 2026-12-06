@@ -4,7 +4,7 @@ import com.sunnytech.api.generation.Granularity;
 import com.sunnytech.api.generation.dto.GenerationResponse;
 import com.sunnytech.api.generation.repository.GenerationRepository;
 import com.sunnytech.api.generation.repository.GenerationRepository.Bucket;
-import com.sunnytech.api.global.exception.CustomException;
+import com.sunnytech.api.global.exception.BusinessException;
 import com.sunnytech.api.global.exception.ErrorCode;
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -32,10 +32,10 @@ public class GenerationService {
         || to.getYear() > 9999
         || !from.isBefore(to)
         || to.isAfter(granularity.limit(from))) {
-      throw new CustomException(ErrorCode.INVALID_PERIOD);
+      throw new BusinessException(ErrorCode.INVALID_PERIOD);
     }
     if (!repository.plantExists(plantId)) {
-      throw new CustomException(ErrorCode.PLANT_NOT_FOUND);
+      throw new BusinessException(ErrorCode.PLANT_NOT_FOUND);
     }
     var start = from.atStartOfDay();
     var end = to.atStartOfDay();

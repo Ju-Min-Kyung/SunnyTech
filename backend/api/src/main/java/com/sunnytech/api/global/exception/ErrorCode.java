@@ -12,7 +12,7 @@ public enum ErrorCode {
     this.status = status;
   }
 
-  HttpStatus status() {
+  public HttpStatus status() {
     return status;
   }
 }

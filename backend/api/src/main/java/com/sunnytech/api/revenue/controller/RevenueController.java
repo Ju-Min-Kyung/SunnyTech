@@ -1,6 +1,6 @@
 package com.sunnytech.api.revenue.controller;
 
-import com.sunnytech.api.global.exception.CustomException;
+import com.sunnytech.api.global.exception.BusinessException;
 import com.sunnytech.api.global.exception.ErrorCode;
 import com.sunnytech.api.revenue.dto.RevenueResponse;
 import com.sunnytech.api.revenue.service.RevenueService;
@@ -31,7 +31,7 @@ class RevenueController {
     try {
       return YearMonth.parse(value);
     } catch (DateTimeParseException e) {
-      throw new CustomException(ErrorCode.INVALID_PERIOD);
+      throw new BusinessException(ErrorCode.INVALID_PERIOD);
     }
   }
 }
