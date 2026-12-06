@@ -1,0 +1,19 @@
+package com.sunnytech.api.account;
+
+import com.sunnytech.api.common.GeneratedId;
+import java.time.LocalDateTime;
+import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Param;
+
+@Mapper
+public interface AccountMapper {
+  void insertUserAccount(
+      @Param("key") GeneratedId key,
+      @Param("memberId") long memberId,
+      @Param("now") LocalDateTime now);
+
+  int applyInitialCredit(
+      @Param("accountId") long accountId,
+      @Param("amountKrw") long amountKrw,
+      @Param("now") LocalDateTime now);
+}
