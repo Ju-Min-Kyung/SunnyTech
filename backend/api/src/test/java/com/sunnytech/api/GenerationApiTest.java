@@ -16,11 +16,13 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
 @SpringBootTest(properties = "spring.datasource.url=jdbc:h2:mem:generation;MODE=MySQL")
 @AutoConfigureMockMvc
+@ActiveProfiles("test")
 class GenerationApiTest {
   @Autowired MockMvc mvc;
   @Autowired JdbcTemplate db;
@@ -130,7 +132,8 @@ class GenerationApiTest {
   void missingEndDateIsInvalid() throws Exception {
     mvc.perform(get("/api/v1/plants/1/generation").param("from", "2026-01-01"))
         .andExpect(status().isBadRequest())
-        .andExpect(jsonPath("$.code").value("INVALID_PERIOD"));
+        .andExpect(jsonPath("$.code").value("INVALID_PERIOD"))
+        .andExpect(jsonPath("$.message").doesNotHaveJsonPath());
   }
 
   @Test

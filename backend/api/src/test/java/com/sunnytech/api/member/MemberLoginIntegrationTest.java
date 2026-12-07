@@ -15,6 +15,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.jdbc.Sql;
 import org.springframework.test.web.servlet.MockMvc;
 
@@ -24,6 +25,7 @@ import org.springframework.test.web.servlet.MockMvc;
       "sunnytech.security.allowed-origins=http://localhost:5173"
     })
 @AutoConfigureMockMvc
+@ActiveProfiles("test")
 @Sql("/db/member-login-h2.sql")
 class MemberLoginIntegrationTest {
   @Autowired MockMvc mvc;
