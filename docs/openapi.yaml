@@ -700,6 +700,7 @@
       "get": {
         "operationId": "getPlantRevenue",
         "summary": "발전소 월별 추정 발전 수익",
+        "description": "조회 범위는 KST 시작월 포함·종료월 제외이며 최대 5년(60개월)이다. 연도는 1000~9999이고 시작월은 종료월보다 앞서야 한다. UTC로 저장한 발행 시각을 KST로 변환해 발행월과 최초 정산 대상 정각을 계산한다. 정각 발행은 즉시, 정각 사이는 다음 정각부터 포함한다.",
         "security": [],
         "parameters": [
           {
@@ -716,20 +717,20 @@
             "name": "fromMonth",
             "in": "query",
             "required": true,
-            "description": "시작월 포함",
+            "description": "KST 시작월 포함. 연도 1000~9999.",
             "schema": {
               "type": "string",
-              "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])$"
+              "pattern": "^[1-9][0-9]{3}-(0[1-9]|1[0-2])$"
             }
           },
           {
             "name": "toMonth",
             "in": "query",
             "required": true,
-            "description": "종료월 미포함",
+            "description": "KST 종료월 미포함. 시작월보다 뒤이며 시작월 + 60개월 이하. 연도 1000~9999. 초과 시 400 INVALID_PERIOD.",
             "schema": {
               "type": "string",
-              "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])$"
+              "pattern": "^[1-9][0-9]{3}-(0[1-9]|1[0-2])$"
             }
           }
         ],
@@ -758,6 +759,8 @@
                     },
                     "items": {
                       "type": "array",
+                      "minItems": 1,
+                      "maxItems": 60,
                       "items": {
                         "type": "object",
                         "required": [
@@ -778,7 +781,7 @@
                         "properties": {
                           "month": {
                             "type": "string",
-                            "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])$"
+                            "pattern": "^[1-9][0-9]{3}-(0[1-9]|1[0-2])$"
                           },
                           "generationKwh": {
                             "type": "number",
@@ -867,7 +870,7 @@
             }
           },
           "400": {
-            "description": "INVALID_PERIOD",
+            "description": "INVALID_PERIOD: 입력 형식·연도 범위·시작 종료 순서 오류 또는 60개월 초과",
             "content": {
               "application/json": {
                 "schema": {

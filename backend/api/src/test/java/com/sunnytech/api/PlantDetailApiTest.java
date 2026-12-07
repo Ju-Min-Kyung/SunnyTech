@@ -14,12 +14,14 @@ import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMock
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.jdbc.Sql;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 
 @SpringBootTest(properties = "spring.datasource.url=jdbc:h2:mem:plantdetail;MODE=MySQL")
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
+@Sql(scripts = "/db/read-api-schema.sql", executionPhase = Sql.ExecutionPhase.BEFORE_TEST_CLASS)
 @Transactional
 class PlantDetailApiTest {
   @Autowired MockMvc mvc;
@@ -27,45 +29,11 @@ class PlantDetailApiTest {
 
   @BeforeEach
   void prepare() {
-    db.execute(
-        """
-        CREATE TABLE IF NOT EXISTS plant (
-          id BIGINT PRIMARY KEY, name VARCHAR(255), description VARCHAR(255), region VARCHAR(80),
-          capacity_kw DECIMAL(20,6), operation_start_date DATE, operation_end_date DATE,
-          rec_weight DECIMAL(12,6), monthly_cost_krw BIGINT, current_version VARCHAR(64),
-          total_issued_units BIGINT, operation_status VARCHAR(32), issued_at DATETIME(6))
-        """);
-    db.execute(
-        """
-        CREATE TABLE IF NOT EXISTS plant_price (
-          plant_id BIGINT, version VARCHAR(64), valuation_id BIGINT, unit_price_krw BIGINT,
-          trading_status VARCHAR(32), effective_at DATETIME(6), valid_until_at DATETIME(6),
-          PRIMARY KEY(plant_id, version))
-        """);
-    db.execute(
-        """
-        CREATE TABLE IF NOT EXISTS valuation (
-          id BIGINT PRIMARY KEY, plant_id BIGINT, forecast_id BIGINT,
-          annual_dividend_per_unit_krw BIGINT)
-        """);
-    db.execute(
-        """
-        CREATE TABLE IF NOT EXISTS forecast (
-          id BIGINT PRIMARY KEY, plant_id BIGINT, data_as_of DATETIME(6))
-        """);
-    db.execute(
-        """
-        CREATE TABLE IF NOT EXISTS account (
-          id BIGINT PRIMARY KEY, plant_id BIGINT, kind VARCHAR(32))
-        """);
-    db.execute(
-        """
-        CREATE TABLE IF NOT EXISTS holding (
-          account_id BIGINT, plant_id BIGINT, quantity BIGINT, PRIMARY KEY(account_id, plant_id))
-        """);
     db.update(
         """
-        INSERT INTO plant VALUES (1, '써니솔라 1호', '공개 발전실적 기반 가상 발전소', 'JEONNAM',
+        INSERT INTO plant (id, name, description, region, capacity_kw, operation_start_date,
+          operation_end_date, rec_weight, monthly_cost_krw, current_version, total_issued_units,
+          operation_status, issued_at) VALUES (1, '써니솔라 1호', '공개 발전실적 기반 가상 발전소', 'JEONNAM',
           100, '2026-11-01', '2099-11-01', 1, 300000, 'v12', 20000, 'ACTIVE', '2026-11-01')
         """);
     db.update(

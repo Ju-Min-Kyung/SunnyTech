@@ -38,6 +38,10 @@ GET /api/v1/plants/2/generation?from=2026-11-01&to=2026-12-01&granularity=DAILY
 
 기본 TOTAL은 기간 합계와 빈 items를 반환한다. HOURLY(최대 31일), DAILY(1년), MONTHLY 및 TOTAL(5년)을 지원한다. 실측값을 합산하며 하루 중 일부 시간이 비면 PARTIAL, 전체가 비면 UNAVAILABLE과 null, 실제 무발전은 0이다. dataAsOf는 조회 범위에서 마지막 유효 관측의 한국 날짜다.
 
+## 발전 수익 조회
+
+발전 수익 조회 `GET /plants/{plantId}/revenue`의 `fromMonth`, `toMonth`는 `YYYY-MM`이며 KST 시작월 포함·종료월 제외다. 연도 1000~9999에서 시작월보다 뒤인 종료월을 지정하고, 최대 5년(60개월)까지 조회한다. 정확히 60개월은 허용하며 61개월 이상은 `400 INVALID_PERIOD`다. 발행 시각은 UTC 저장값을 KST로 변환한 뒤 최초 정산 대상 정각과 발행월을 판단한다.
+
 ## 거래 요청 예시
 
 상품 상세에서 받은 가격 버전과 사용자가 확인한 수량을 전달한다. 계좌는 로그인 세션에서 식별한다.

@@ -2,14 +2,12 @@ package com.sunnytech.api.plant.service;
 
 import com.sunnytech.api.global.exception.BusinessException;
 import com.sunnytech.api.global.exception.ErrorCode;
+import com.sunnytech.api.global.time.KoreanTime;
 import com.sunnytech.api.plant.dto.PlantDetailResponse;
 import com.sunnytech.api.plant.repository.PlantDetailRepository;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Clock;
-import java.time.LocalDateTime;
-import java.time.OffsetDateTime;
-import java.time.ZoneId;
 import java.time.ZoneOffset;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
@@ -17,7 +15,6 @@ import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class PlantDetailService {
-  private static final ZoneId KST = ZoneId.of("Asia/Seoul");
   private final PlantDetailRepository repository;
   private final Clock clock;
 
@@ -39,7 +36,7 @@ public class PlantDetailService {
             .find(plantId)
             .orElseThrow(() -> new BusinessException(ErrorCode.PLANT_NOT_FOUND));
     var now = clock.instant();
-    var today = now.atZone(KST).toLocalDate();
+    var today = now.atZone(KoreanTime.ZONE).toLocalDate();
     String status =
         plant.issuedAt() == null || plant.tradingStatus() == null ? "DRAFT" : plant.tradingStatus();
     boolean valid =
@@ -79,16 +76,10 @@ public class PlantDetailService {
         status,
         valid && "ACTIVE".equals(status) && !ended,
         valid && ("ACTIVE".equals(status) || "SUSPENDED".equals(status)),
-        kst(plant.effectiveAt()),
-        kst(plant.validUntilAt()),
+        KoreanTime.fromUtc(plant.effectiveAt()),
+        KoreanTime.fromUtc(plant.validUntilAt()),
         plant.operationStatus(),
-        plant.dataAsOf() == null ? null : kst(plant.dataAsOf()).toLocalDate(),
+        plant.dataAsOf() == null ? null : KoreanTime.fromUtc(plant.dataAsOf()).toLocalDate(),
         "ESTIMATED");
-  }
-
-  private static OffsetDateTime kst(LocalDateTime utc) {
-    return utc == null
-        ? null
-        : utc.atOffset(ZoneOffset.UTC).atZoneSameInstant(KST).toOffsetDateTime();
   }
 }
