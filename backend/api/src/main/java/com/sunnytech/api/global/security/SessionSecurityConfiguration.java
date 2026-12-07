@@ -121,6 +121,8 @@ public class SessionSecurityConfiguration {
                     .permitAll()
                     .requestMatchers(HttpMethod.POST, "/api/v1/members", "/api/v1/sessions")
                     .permitAll()
+                    .requestMatchers(HttpMethod.GET, "/api/v1/members/me")
+                    .hasAnyRole("USER", "ADMIN")
                     .requestMatchers(logoutRequest)
                     .hasAnyRole("USER", "ADMIN")
                     .anyRequest()
