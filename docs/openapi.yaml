@@ -483,6 +483,213 @@
           }
         }
       }
+    },
+    "/api/v1/sessions": {
+      "post": {
+        "operationId": "createSession",
+        "summary": "API-MEM-02 로그인",
+        "description": "CSRF 토큰을 요청 헤더에 전달한다. 인증 성공 시 세션 ID를 교체하고 세션 쿠키를 발급한다.",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "email",
+                  "password"
+                ],
+                "properties": {
+                  "email": {
+                    "type": "string",
+                    "format": "email"
+                  },
+                  "password": {
+                    "type": "string",
+                    "writeOnly": true
+                  }
+                }
+              },
+              "example": {
+                "email": "demo@example.com",
+                "password": "Example123!"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "로그인 성공",
+            "headers": {
+              "Set-Cookie": {
+                "description": "JSESSIONID. HttpOnly, SameSite=Lax, HTTPS 환경에서 Secure 적용.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "memberId",
+                    "email",
+                    "role"
+                  ],
+                  "properties": {
+                    "memberId": {
+                      "type": "integer",
+                      "format": "int64",
+                      "minimum": 1
+                    },
+                    "email": {
+                      "type": "string"
+                    },
+                    "role": {
+                      "type": "string",
+                      "enum": [
+                        "USER",
+                        "ADMIN"
+                      ]
+                    }
+                  }
+                },
+                "example": {
+                  "memberId": 1,
+                  "email": "demo@example.com",
+                  "role": "USER"
+                }
+              }
+            }
+          },
+          "400": {"description": "잘못된 JSON (INVALID_REQUEST)"},
+          "401": {
+            "description": "이메일 또는 비밀번호를 확인해 주세요.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "INVALID_CREDENTIALS"
+                      ]
+                    }
+                  }
+                },
+                "example": {
+                  "code": "INVALID_CREDENTIALS"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "CSRF 토큰 누락 또는 불일치",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "INVALID_CSRF_TOKEN"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "code": "INVALID_CSRF_TOKEN"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "로그인 재시도 제한",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "LOGIN_RATE_LIMITED"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "code": "LOGIN_RATE_LIMITED"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "재시도까지 남은 초",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/csrf": {
+      "get": {
+        "operationId": "getCsrfToken",
+        "summary": "CSRF 토큰 조회",
+        "description": "로그인 요청 전에 토큰을 조회하고, 로그인 성공 후 새 토큰을 조회한다.",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "CSRF 토큰",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "headerName",
+                    "token"
+                  ],
+                  "properties": {
+                    "headerName": {
+                      "type": "string"
+                    },
+                    "token": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "headerName": "X-CSRF-TOKEN",
+                  "token": "example-csrf-token"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   }
 }
