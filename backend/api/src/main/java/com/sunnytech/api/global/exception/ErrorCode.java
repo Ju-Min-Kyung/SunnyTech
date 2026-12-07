@@ -4,6 +4,7 @@ import org.springframework.http.HttpStatus;
 
 public enum ErrorCode {
   INVALID_PERIOD(HttpStatus.BAD_REQUEST),
+  INVALID_PLANT_ID(HttpStatus.BAD_REQUEST),
   PLANT_NOT_FOUND(HttpStatus.NOT_FOUND),
   INVALID_EMAIL(HttpStatus.BAD_REQUEST, "유효한 이메일 주소를 입력해 주세요."),
   INVALID_PASSWORD(HttpStatus.BAD_REQUEST, "비밀번호는 영문, 숫자, 특수문자를 각각 하나 이상 포함한 8~20자여야 합니다."),
