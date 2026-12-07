@@ -1,3 +1,5 @@
 package com.sunnytech.api.global;
 
-record ErrorResponse(String code) {}
+import com.fasterxml.jackson.annotation.JsonInclude;
+
+record ErrorResponse(String code, @JsonInclude(JsonInclude.Include.NON_NULL) String message) {}

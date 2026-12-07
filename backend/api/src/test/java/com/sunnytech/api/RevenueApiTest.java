@@ -15,12 +15,14 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.transaction.annotation.Transactional;
 
 @SpringBootTest(properties = "spring.datasource.url=jdbc:h2:mem:revenue;MODE=MySQL")
 @AutoConfigureMockMvc
+@ActiveProfiles("test")
 @Transactional
 class RevenueApiTest {
   private static final LocalDateTime START = LocalDateTime.parse("2026-08-31T22:00");
@@ -145,7 +147,8 @@ class RevenueApiTest {
   void unknownPlantReturnsNotFound() throws Exception {
     mvc.perform(months(9, "2026-08", "2026-09"))
         .andExpect(status().isNotFound())
-        .andExpect(jsonPath("$.code").value("PLANT_NOT_FOUND"));
+        .andExpect(jsonPath("$.code").value("PLANT_NOT_FOUND"))
+        .andExpect(jsonPath("$.message").doesNotHaveJsonPath());
   }
 
   private void generation(LocalDateTime hour, int kwh) {
