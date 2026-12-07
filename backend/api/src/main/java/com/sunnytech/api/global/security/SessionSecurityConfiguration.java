@@ -7,8 +7,10 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
+import org.springframework.security.authentication.AuthenticationTrustResolverImpl;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.session.ChangeSessionIdAuthenticationStrategy;
 import org.springframework.security.web.authentication.session.CompositeSessionAuthenticationStrategy;
@@ -16,6 +18,7 @@ import org.springframework.security.web.authentication.session.SessionAuthentica
 import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
 import org.springframework.security.web.csrf.CsrfAuthenticationStrategy;
 import org.springframework.security.web.csrf.HttpSessionCsrfTokenRepository;
+import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 
@@ -54,11 +57,15 @@ public class SessionSecurityConfiguration {
             .map(String::strip)
             .filter(origin -> !origin.isEmpty())
             .toList());
-    cors.setAllowedMethods(List.of("GET", "POST", "OPTIONS"));
+    cors.setAllowedMethods(List.of("GET", "POST", "DELETE", "OPTIONS"));
     cors.setAllowedHeaders(List.of("Content-Type", "X-CSRF-TOKEN"));
     cors.setAllowCredentials(true);
     UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
     source.registerCorsConfiguration("/api/**", cors);
+    var logoutRequest =
+        PathPatternRequestMatcher.withDefaults()
+            .matcher(HttpMethod.DELETE, "/api/v1/sessions/current");
+    var trustResolver = new AuthenticationTrustResolverImpl();
 
     return http.cors(config -> config.configurationSource(source))
         .csrf(
@@ -74,7 +81,13 @@ public class SessionSecurityConfiguration {
                                             ? request
                                                 .getRequestURI()
                                                 .substring(request.getContextPath().length())
-                                            : request.getServletPath())))
+                                            : request.getServletPath()),
+                        // Unauthenticated logout is reported as 401 without creating a CSRF
+                        // session.
+                        request ->
+                            logoutRequest.matches(request)
+                                && !trustResolver.isAuthenticated(
+                                    SecurityContextHolder.getContext().getAuthentication())))
         .securityContext(config -> config.securityContextRepository(contexts))
         .requestCache(AbstractHttpConfigurer::disable)
         .formLogin(AbstractHttpConfigurer::disable)
@@ -108,6 +121,8 @@ public class SessionSecurityConfiguration {
                     .permitAll()
                     .requestMatchers(HttpMethod.POST, "/api/v1/members", "/api/v1/sessions")
                     .permitAll()
+                    .requestMatchers(logoutRequest)
+                    .hasAnyRole("USER", "ADMIN")
                     .anyRequest()
                     .authenticated())
         .build();
