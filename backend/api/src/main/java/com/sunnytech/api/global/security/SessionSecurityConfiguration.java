@@ -1,0 +1,122 @@
+package com.sunnytech.api.global.security;
+
+import jakarta.servlet.http.HttpServletResponse;
+import java.util.Arrays;
+import java.util.List;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
+import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
+import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.authentication.session.ChangeSessionIdAuthenticationStrategy;
+import org.springframework.security.web.authentication.session.CompositeSessionAuthenticationStrategy;
+import org.springframework.security.web.authentication.session.SessionAuthenticationStrategy;
+import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
+import org.springframework.security.web.csrf.CsrfAuthenticationStrategy;
+import org.springframework.security.web.csrf.HttpSessionCsrfTokenRepository;
+import org.springframework.web.cors.CorsConfiguration;
+import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
+
+@Configuration(proxyBeanMethods = false)
+public class SessionSecurityConfiguration {
+  @Bean
+  HttpSessionSecurityContextRepository sessionSecurityContextRepository() {
+    return new HttpSessionSecurityContextRepository();
+  }
+
+  @Bean
+  HttpSessionCsrfTokenRepository csrfTokenRepository() {
+    return new HttpSessionCsrfTokenRepository();
+  }
+
+  @Bean
+  SessionAuthenticationStrategy sessionAuthenticationStrategy(
+      HttpSessionCsrfTokenRepository csrfTokens) {
+    // Successful login rotates the session ID and invalidates the pre-login CSRF token.
+    return new CompositeSessionAuthenticationStrategy(
+        List.of(
+            new ChangeSessionIdAuthenticationStrategy(),
+            new CsrfAuthenticationStrategy(csrfTokens)));
+  }
+
+  @Bean
+  SecurityFilterChain apiSecurity(
+      HttpSecurity http,
+      HttpSessionSecurityContextRepository contexts,
+      HttpSessionCsrfTokenRepository csrfTokens,
+      @Value("${sunnytech.security.allowed-origins:}") String allowedOrigins)
+      throws Exception {
+    CorsConfiguration cors = new CorsConfiguration();
+    cors.setAllowedOrigins(
+        Arrays.stream(allowedOrigins.split(","))
+            .map(String::strip)
+            .filter(origin -> !origin.isEmpty())
+            .toList());
+    cors.setAllowedMethods(List.of("GET", "POST", "OPTIONS"));
+    cors.setAllowedHeaders(List.of("Content-Type", "X-CSRF-TOKEN"));
+    cors.setAllowCredentials(true);
+    UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
+    source.registerCorsConfiguration("/api/**", cors);
+
+    return http.cors(config -> config.configurationSource(source))
+        .csrf(
+            config ->
+                config
+                    .csrfTokenRepository(csrfTokens)
+                    .ignoringRequestMatchers(
+                        request ->
+                            "POST".equals(request.getMethod())
+                                && "/api/v1/members"
+                                    .equals(
+                                        request.getServletPath().isEmpty()
+                                            ? request
+                                                .getRequestURI()
+                                                .substring(request.getContextPath().length())
+                                            : request.getServletPath())))
+        .securityContext(config -> config.securityContextRepository(contexts))
+        .requestCache(AbstractHttpConfigurer::disable)
+        .formLogin(AbstractHttpConfigurer::disable)
+        .httpBasic(AbstractHttpConfigurer::disable)
+        .logout(AbstractHttpConfigurer::disable)
+        .exceptionHandling(
+            config ->
+                config
+                    .authenticationEntryPoint(
+                        (request, response, exception) -> writeError(response, 401, "UNAUTHORIZED"))
+                    .accessDeniedHandler(
+                        (request, response, exception) ->
+                            writeError(
+                                response,
+                                403,
+                                exception
+                                        instanceof
+                                        org.springframework.security.web.csrf.CsrfException
+                                    ? "INVALID_CSRF_TOKEN"
+                                    : "FORBIDDEN")))
+        .authorizeHttpRequests(
+            config ->
+                config
+                    .requestMatchers("/error")
+                    .permitAll()
+                    .requestMatchers(
+                        HttpMethod.GET,
+                        "/api/v1/csrf",
+                        "/api/v1/plants/*/generation",
+                        "/api/v1/plants/*/revenue")
+                    .permitAll()
+                    .requestMatchers(HttpMethod.POST, "/api/v1/members", "/api/v1/sessions")
+                    .permitAll()
+                    .anyRequest()
+                    .authenticated())
+        .build();
+  }
+
+  private static void writeError(HttpServletResponse response, int status, String code)
+      throws java.io.IOException {
+    response.setStatus(status);
+    response.setContentType("application/json");
+    response.getWriter().write("{\"code\":\"" + code + "\"}");
+  }
+}
