@@ -35,9 +35,11 @@ import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMock
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.core.NestedExceptionUtils;
 import org.springframework.dao.DataAccessException;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
@@ -47,6 +49,7 @@ import org.springframework.web.servlet.mvc.method.annotation.RequestResponseBody
 
 @SpringBootTest
 @AutoConfigureMockMvc
+@ActiveProfiles("test")
 class MemberSignupIntegrationTest {
   private static final String VALID_PASSWORD = "hello1!a";
   private static final String MYSQL_URL = System.getenv("SUNNYTECH_TEST_DB_URL");
@@ -61,9 +64,8 @@ class MemberSignupIntegrationTest {
   static void configureDataSource(DynamicPropertyRegistry properties) {
     if (MYSQL_URL == null) {
       properties.add("spring.datasource.url", () -> "jdbc:h2:mem:signup;MODE=MySQL");
-      properties.add("spring.datasource.driver-class-name", () -> "org.h2.Driver");
-      properties.add("spring.datasource.username", () -> "sa");
-      properties.add("spring.datasource.password", () -> "");
+      properties.add("spring.sql.init.mode", () -> "always");
+      properties.add("spring.sql.init.schema-locations", () -> "classpath:db/member-signup-h2.sql");
       return;
     }
 
@@ -74,6 +76,7 @@ class MemberSignupIntegrationTest {
     }
     properties.add("spring.datasource.url", () -> MYSQL_URL);
     properties.add("spring.datasource.driver-class-name", () -> "com.mysql.cj.jdbc.Driver");
+    properties.add("spring.flyway.enabled", () -> true);
     properties.add(
         "spring.datasource.username", () -> testEnvironment("SUNNYTECH_TEST_DB_USERNAME"));
     properties.add(
@@ -159,10 +162,28 @@ class MemberSignupIntegrationTest {
   }
 
   @Test
+  void databaseRejectsInvalidInitialCreditLedgerWrites() throws Exception {
+    signUp("ledger@example.com", VALID_PASSWORD).andExpect(status().isCreated());
+    assertThatThrownBy(
+            () ->
+                jdbc.update(
+                    """
+                    INSERT INTO cash_entry (event_id, account_id, delta_krw, balance_after_krw, created_at)
+                    SELECT event_id, account_id, delta_krw, balance_after_krw, created_at FROM cash_entry
+                    """))
+        .isInstanceOf(DuplicateKeyException.class);
+    assertConstraintRejected("UPDATE cash_entry SET delta_krw = 0", "ck_cash_entry_delta");
+    assertConstraintRejected(
+        "UPDATE ledger_event SET kind = 'BUY'", "ck_ledger_event_reference_kind");
+    assertRowCounts(1);
+  }
+
+  @Test
   void doesNotLogPasswordsOrHashesInDebugMode() throws Exception {
     Logger bodyLogger = (Logger) LoggerFactory.getLogger(RequestResponseBodyMethodProcessor.class);
     Logger apiLogger = (Logger) LoggerFactory.getLogger("com.sunnytech.api");
-    Logger mapperLogger = (Logger) LoggerFactory.getLogger(MemberMapper.class);
+    Logger mapperLogger =
+        (Logger) LoggerFactory.getLogger("com.sunnytech.api.member.repository.MemberMapper");
     Level bodyLevel = bodyLogger.getLevel();
     Level apiLevel = apiLogger.getLevel();
     boolean bodyAdditive = bodyLogger.isAdditive();
@@ -421,6 +442,16 @@ class MemberSignupIntegrationTest {
         .isEqualTo(expected);
     assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM cash_entry", Long.class))
         .isEqualTo(expected);
+  }
+
+  private void assertConstraintRejected(String sql, String constraint) {
+    assertThatThrownBy(() -> jdbc.update(sql))
+        .isInstanceOf(DataAccessException.class)
+        .hasRootCauseInstanceOf(SQLException.class)
+        .satisfies(
+            failure ->
+                assertThat(NestedExceptionUtils.getMostSpecificCause(failure).getMessage())
+                    .containsIgnoringCase(constraint));
   }
 
   private static String testEnvironment(String name) {

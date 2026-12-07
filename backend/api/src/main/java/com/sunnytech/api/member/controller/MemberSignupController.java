@@ -1,7 +1,11 @@
-package com.sunnytech.api.member;
+package com.sunnytech.api.member.controller;
 
 import com.fasterxml.jackson.databind.JsonNode;
-import com.sunnytech.api.common.ApiException;
+import com.sunnytech.api.global.exception.BusinessException;
+import com.sunnytech.api.global.exception.ErrorCode;
+import com.sunnytech.api.member.dto.MemberSignupRequest;
+import com.sunnytech.api.member.dto.MemberSignupResult;
+import com.sunnytech.api.member.service.MemberSignupService;
 import java.util.Locale;
 import java.util.regex.Pattern;
 import org.springframework.http.HttpStatus;
@@ -13,7 +17,7 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
-class MemberSignupController {
+public class MemberSignupController {
   private static final String EMAIL_ATOM = "[a-z0-9!#$%&'*+/=?^_`{|}~-]+";
   private static final String DOMAIN_LABEL = "[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?";
   private static final Pattern EMAIL =
@@ -31,7 +35,7 @@ class MemberSignupController {
 
   @PostMapping(value = "/api/v1/members", consumes = MediaType.APPLICATION_JSON_VALUE)
   @ResponseStatus(HttpStatus.CREATED)
-  MemberSignupResult signup(@RequestBody SignupRequest request) {
+  MemberSignupResult signup(@RequestBody MemberSignupRequest request) {
     String email = validateEmail(request.email());
     String password = validatePassword(request.password());
     return signupService.createMember(email, passwordEncoder.encode(password));
@@ -44,24 +48,13 @@ class MemberSignupController {
         return email;
       }
     }
-    throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_EMAIL", "유효한 이메일 주소를 입력해 주세요.");
+    throw new BusinessException(ErrorCode.INVALID_EMAIL);
   }
 
   private String validatePassword(JsonNode field) {
     if (field != null && field.isTextual() && PASSWORD.matcher(field.textValue()).matches()) {
       return field.textValue();
     }
-    throw new ApiException(
-        HttpStatus.BAD_REQUEST,
-        "INVALID_PASSWORD",
-        "비밀번호는 영문, 숫자, 특수문자를 각각 하나 이상 포함한 8~20자여야 합니다.");
-  }
-
-  record SignupRequest(JsonNode email, JsonNode password) {
-    @Override
-    public String toString() {
-      // Spring MVC 요청 로그에는 가입 정보 대신 요청 타입을 출력한다.
-      return "SignupRequest";
-    }
+    throw new BusinessException(ErrorCode.INVALID_PASSWORD);
   }
 }

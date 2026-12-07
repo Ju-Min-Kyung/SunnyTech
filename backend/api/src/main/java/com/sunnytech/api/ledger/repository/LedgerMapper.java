@@ -1,6 +1,6 @@
-package com.sunnytech.api.ledger;
+package com.sunnytech.api.ledger.repository;
 
-import com.sunnytech.api.common.GeneratedId;
+import com.sunnytech.api.global.GeneratedId;
 import java.time.LocalDateTime;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;

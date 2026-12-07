@@ -1,4 +1,4 @@
-package com.sunnytech.api.member;
+package com.sunnytech.api.member.dto;
 
-record MemberSignupResult(
+public record MemberSignupResult(
     long memberId, long accountId, long initialCashKrw, long availableCashKrw) {}

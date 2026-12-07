@@ -7,7 +7,7 @@ from datetime import datetime
 from pathlib import Path
 
 CONTRACT = Path(__file__).resolve().parents[1] / "docs" / "openapi.yaml"
-FIELD_TYPES = {"integer": (int,), "number": (int, float), "string": (str,)}
+FIELD_TYPES = {"integer": (int,), "number": (int, float), "boolean": (bool,), "string": (str,)}
 
 
 def check_example(schema, example):
@@ -19,7 +19,11 @@ def check_example(schema, example):
         field = properties[name]
         if value is None and field.get("nullable"):
             continue
-        if type(value) not in FIELD_TYPES[field["type"]]:
+        if field["type"] == "array" and isinstance(value, list):
+            for item in value:
+                check_example(field["items"], item)
+            continue
+        if type(value) not in FIELD_TYPES.get(field["type"], ()):
             raise ValueError(f"{name}: unexpected type")
         if "minimum" in field and value < field["minimum"]:
             raise ValueError(f"{name}: below minimum")
@@ -73,7 +77,11 @@ def collect_examples(spec):
                         if status.startswith("2") and status not in ("204", "205"):
                             raise ValueError("missing success JSON example")
                         continue
-                    check_example(body["schema"], body["example"])
+                    # OpenAPI error examples are optional; validate every example that exists.
+                    if "example" in body:
+                        check_example(body["schema"], body["example"])
+                    elif status.startswith("2"):
+                        raise ValueError("missing success JSON example")
                     # Preserve the existing --examples output: one success example per operation.
                     if status.startswith("2"):
                         examples.setdefault(operation_id, body["example"])

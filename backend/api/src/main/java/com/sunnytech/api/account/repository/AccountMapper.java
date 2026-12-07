@@ -1,6 +1,6 @@
-package com.sunnytech.api.account;
+package com.sunnytech.api.account.repository;
 
-import com.sunnytech.api.common.GeneratedId;
+import com.sunnytech.api.global.GeneratedId;
 import java.time.LocalDateTime;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;

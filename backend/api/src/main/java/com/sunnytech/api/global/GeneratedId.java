@@ -1,4 +1,4 @@
-package com.sunnytech.api.common;
+package com.sunnytech.api.global;
 
 public final class GeneratedId {
   private long id;
