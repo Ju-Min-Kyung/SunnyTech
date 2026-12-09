@@ -11,6 +11,253 @@
     }
   },
   "paths": {
+    "/api/v1/admin/plants/{plantId}/issuance": {
+      "post": {
+        "operationId": "issueInvestmentProduct",
+        "summary": "API-ADM-04 투자 상품 발행",
+        "description": "ADMIN 세션으로 등록된 발전소의 투자 상품을 최초 발행한다. 요청 본문 없음.",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "plantId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "투자 상품 발행 완료",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "plantId",
+                    "estimatedPlantValueKrw",
+                    "totalIssuedUnits",
+                    "availableUnits",
+                    "initialUnitPriceKrw",
+                    "priceVersion",
+                    "status",
+                    "initialRedemptionReserveKrw",
+                    "tradingAccountId",
+                    "businessAccountId",
+                    "issuedAt"
+                  ],
+                  "properties": {
+                    "plantId": {
+                      "type": "integer",
+                      "format": "int64",
+                      "minimum": 1
+                    },
+                    "estimatedPlantValueKrw": {
+                      "type": "integer",
+                      "format": "int64",
+                      "minimum": 1
+                    },
+                    "totalIssuedUnits": {
+                      "type": "integer",
+                      "format": "int64",
+                      "minimum": 1
+                    },
+                    "availableUnits": {
+                      "type": "integer",
+                      "format": "int64",
+                      "minimum": 0
+                    },
+                    "initialUnitPriceKrw": {
+                      "type": "integer",
+                      "format": "int64",
+                      "minimum": 1
+                    },
+                    "priceVersion": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "ACTIVE"
+                      ]
+                    },
+                    "initialRedemptionReserveKrw": {
+                      "type": "integer",
+                      "format": "int64",
+                      "minimum": 0
+                    },
+                    "tradingAccountId": {
+                      "type": "integer",
+                      "format": "int64",
+                      "minimum": 1
+                    },
+                    "businessAccountId": {
+                      "type": "integer",
+                      "format": "int64",
+                      "minimum": 1
+                    },
+                    "issuedAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    }
+                  }
+                },
+                "example": {
+                  "plantId": 1,
+                  "estimatedPlantValueKrw": 200000000,
+                  "totalIssuedUnits": 20000,
+                  "availableUnits": 20000,
+                  "initialUnitPriceKrw": 10000,
+                  "priceVersion": "v1",
+                  "status": "ACTIVE",
+                  "initialRedemptionReserveKrw": 20000000,
+                  "tradingAccountId": 2,
+                  "businessAccountId": 3,
+                  "issuedAt": "2026-12-02T10:00:00+09:00"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHORIZED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "UNAUTHORIZED"
+                      ]
+                    }
+                  }
+                },
+                "examples": {
+                  "UNAUTHORIZED": {
+                    "value": {
+                      "code": "UNAUTHORIZED"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN / INVALID_CSRF_TOKEN",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "FORBIDDEN",
+                        "INVALID_CSRF_TOKEN"
+                      ]
+                    }
+                  }
+                },
+                "examples": {
+                  "FORBIDDEN": {
+                    "value": {
+                      "code": "FORBIDDEN"
+                    }
+                  },
+                  "INVALID_CSRF_TOKEN": {
+                    "value": {
+                      "code": "INVALID_CSRF_TOKEN"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "PLANT_NOT_FOUND",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "PLANT_NOT_FOUND"
+                      ]
+                    }
+                  }
+                },
+                "examples": {
+                  "PLANT_NOT_FOUND": {
+                    "value": {
+                      "code": "PLANT_NOT_FOUND"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "ALREADY_ISSUED / VALUATION_UNAVAILABLE / INVALID_PLANT_VALUE",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "ALREADY_ISSUED",
+                        "VALUATION_UNAVAILABLE",
+                        "INVALID_PLANT_VALUE"
+                      ]
+                    }
+                  }
+                },
+                "examples": {
+                  "ALREADY_ISSUED": {
+                    "value": {
+                      "code": "ALREADY_ISSUED"
+                    }
+                  },
+                  "VALUATION_UNAVAILABLE": {
+                    "value": {
+                      "code": "VALUATION_UNAVAILABLE"
+                    }
+                  },
+                  "INVALID_PLANT_VALUE": {
+                    "value": {
+                      "code": "INVALID_PLANT_VALUE"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/members/me": {
       "get": {
         "operationId": "getCurrentMember",
