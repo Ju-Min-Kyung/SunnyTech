@@ -11,6 +11,8 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDateTime;
 import java.time.YearMonth;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import org.springframework.stereotype.Service;
@@ -18,6 +20,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class RevenueService {
+  private static final ZoneId KST = ZoneId.of("Asia/Seoul");
   private static final Energy NO_ENERGY = new Energy(0, 0, null, null);
   private final RevenueRepository repository;
 
@@ -36,12 +39,18 @@ public class RevenueService {
             .orElseThrow(() -> new BusinessException(ErrorCode.PLANT_NOT_FOUND));
     LocalDateTime start = from.atDay(1).atStartOfDay();
     LocalDateTime end = to.atDay(1).atStartOfDay();
+    // The database stores issuance in UTC, while generation hours and months are in KST.
+    LocalDateTime issuedInKst =
+        plant.issued() == null
+            ? null
+            : plant.issued().atOffset(ZoneOffset.UTC).atZoneSameInstant(KST).toLocalDateTime();
+    YearMonth issuanceMonth = issuedInKst == null ? null : YearMonth.from(issuedInKst);
     // Months before issuance remain available for historical reference.
     LocalDateTime issueMonthStart =
-        plant.issued() == null ? start : YearMonth.from(plant.issued()).atDay(1).atStartOfDay();
+        issuanceMonth == null ? start : issuanceMonth.atDay(1).atStartOfDay();
     LocalDateTime eligibleFrom =
-        plant.issued() == null ? start : plant.issued().truncatedTo(ChronoUnit.HOURS);
-    if (plant.issued() != null && eligibleFrom.isBefore(plant.issued()))
+        issuedInKst == null ? start : issuedInKst.truncatedTo(ChronoUnit.HOURS);
+    if (issuedInKst != null && eligibleFrom.isBefore(issuedInKst))
       eligibleFrom = eligibleFrom.plusHours(1);
     var energy =
         repository.monthlyEnergy(
@@ -49,14 +58,13 @@ public class RevenueService {
     var prices = repository.monthlyRec(plant.region(), start, end);
     var items = new ArrayList<RevenueResponse.Item>();
     for (var month = from; month.isBefore(to); month = month.plusMonths(1)) {
-      boolean issueMonth = plant.issued() != null && month.equals(YearMonth.from(plant.issued()));
+      boolean issueMonth = month.equals(issuanceMonth);
       long fullHours = month.lengthOfMonth() * 24L;
       long hours =
           issueMonth
               ? ChronoUnit.HOURS.between(eligibleFrom, month.plusMonths(1).atDay(1).atStartOfDay())
               : fullHours;
-      boolean issued =
-          plant.issued() != null && !month.isBefore(YearMonth.from(plant.issued())) && hours > 0;
+      boolean issued = issuanceMonth != null && !month.isBefore(issuanceMonth) && hours > 0;
       items.add(
           item(
               month,
