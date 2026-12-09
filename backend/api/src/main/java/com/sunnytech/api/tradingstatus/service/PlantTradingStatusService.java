@@ -50,7 +50,14 @@ public class PlantTradingStatusService {
         LocalDateTime.ofInstant(clock.instant(), ZoneOffset.UTC).truncatedTo(ChronoUnit.MICROS);
     if (request.status().equals(previous)) {
       LocalDateTime updated =
-          plant.adminStatusUpdatedAt() != null ? plant.adminStatusUpdatedAt() : plant.updatedAt();
+          plant.adminStatusUpdatedAt() != null
+              ? plant.adminStatusUpdatedAt()
+              : (plant.adminTradingStatus() == null ? plant.issuedAt() : plant.updatedAt());
+      // #10 may leave both administrator fields unset. Pin that initial state once so later
+      // metadata or price updates cannot change the status timestamp of an identical request.
+      if (plant.adminTradingStatus() == null || plant.adminStatusUpdatedAt() == null) {
+        if (mapper.initAdminStatus(plantId, previous, updated) != 1) throw conflict();
+      }
       return response(plantId, previous, previous, plant, price, updated, now);
     }
     // Price validity controls permission, not whether an administrator can record intent.

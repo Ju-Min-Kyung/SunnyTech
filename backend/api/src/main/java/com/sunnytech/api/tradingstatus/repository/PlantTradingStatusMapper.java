@@ -28,6 +28,11 @@ public interface PlantTradingStatusMapper {
 
   Price findPrice(@Param("plantId") long plantId, @Param("version") String version);
 
+  int initAdminStatus(
+      @Param("plantId") long plantId,
+      @Param("status") String status,
+      @Param("initialUpdatedAt") LocalDateTime initialUpdatedAt);
+
   void insertHistory(
       @Param("plantId") long plantId,
       @Param("version") String version,

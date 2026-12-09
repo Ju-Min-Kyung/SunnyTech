@@ -89,6 +89,74 @@ class PlantTradingStatusIntegrationTest {
   }
 
   @Test
+  void initialActiveNoopKeepsItsIssuedTimestampAcrossMetadataAndPriceUpdates() {
+    var request = new PlantTradingStatusRequest("ACTIVE", "확인");
+    var first = service.change(1, request);
+    db.update("UPDATE plant SET updated_at=TIMESTAMP '2026-12-08 00:00:00'");
+    var afterMetadata = service.change(1, request);
+    assertThat(afterMetadata.updatedAt()).isEqualTo(first.updatedAt());
+    refreshPrice("v2");
+    var afterPrice = service.change(1, request);
+    assertThat(afterPrice.updatedAt()).isEqualTo(first.updatedAt());
+    assertThat(afterPrice.priceVersion()).isEqualTo("v2");
+    assertThat(db.queryForObject("SELECT admin_trading_status FROM plant", String.class))
+        .isEqualTo("ACTIVE");
+    assertThat(db.queryForObject("SELECT admin_status_updated_at FROM plant", LocalDateTime.class))
+        .isEqualTo(LocalDateTime.of(2020, 1, 1, 0, 0));
+    assertThat(db.queryForObject("SELECT updated_at FROM plant", LocalDateTime.class))
+        .isEqualTo(LocalDateTime.of(2026, 12, 10, 0, 0));
+    assertThat(historyCount()).isZero();
+    assertThat(db.queryForObject("SELECT COUNT(*) FROM plant_price", Long.class)).isEqualTo(2);
+  }
+
+  @Test
+  void initializesMissingStateFieldsWithoutOverwritingExistingTimesOrPlantMetadata() {
+    var issued = LocalDateTime.of(2020, 1, 1, 0, 0);
+    var metadata = LocalDateTime.of(2026, 12, 8, 0, 0);
+    db.update("UPDATE plant SET updated_at=?", metadata);
+    assertThat(
+            service
+                .change(1, new PlantTradingStatusRequest("ACTIVE", "초기 확인"))
+                .updatedAt()
+                .withOffsetSameInstant(ZoneOffset.UTC)
+                .toLocalDateTime())
+        .isEqualTo(issued);
+    assertThat(db.queryForObject("SELECT updated_at FROM plant", LocalDateTime.class))
+        .isEqualTo(metadata);
+
+    db.update("UPDATE plant SET admin_trading_status='SUSPENDED',admin_status_updated_at=NULL");
+    var partial = service.change(1, new PlantTradingStatusRequest("SUSPENDED", "부분 복원"));
+    assertThat(partial.updatedAt().withOffsetSameInstant(ZoneOffset.UTC).toLocalDateTime())
+        .isEqualTo(metadata);
+    db.update("UPDATE plant SET updated_at=TIMESTAMP '2026-12-09 00:00:00'");
+    assertThat(service.change(1, new PlantTradingStatusRequest("SUSPENDED", "다시 확인")).updatedAt())
+        .isEqualTo(partial.updatedAt());
+
+    db.update("UPDATE plant SET admin_trading_status=NULL");
+    assertThat(service.change(1, new PlantTradingStatusRequest("ACTIVE", "상태 복원")).updatedAt())
+        .isEqualTo(partial.updatedAt());
+    assertThat(db.queryForObject("SELECT admin_trading_status FROM plant", String.class))
+        .isEqualTo("ACTIVE");
+    assertThat(historyCount()).isZero();
+    assertThat(db.queryForObject("SELECT COUNT(*) FROM plant_price", Long.class)).isEqualTo(1);
+  }
+
+  @Test
+  void concurrentInitialActiveNoopsPersistOneStableBaselineWithoutHistory() throws Exception {
+    var before = db.queryForMap("SELECT * FROM plant_price");
+    runConcurrent(
+        List.of("ACTIVE", "ACTIVE", "ACTIVE", "ACTIVE", "ACTIVE", "ACTIVE", "ACTIVE", "ACTIVE"));
+    assertThat(db.queryForObject("SELECT admin_trading_status FROM plant", String.class))
+        .isEqualTo("ACTIVE");
+    assertThat(db.queryForObject("SELECT admin_status_updated_at FROM plant", LocalDateTime.class))
+        .isEqualTo(LocalDateTime.of(2020, 1, 1, 0, 0));
+    assertThat(db.queryForObject("SELECT updated_at FROM plant", LocalDateTime.class))
+        .isEqualTo(LocalDateTime.of(2020, 1, 1, 0, 0));
+    assertThat(db.queryForMap("SELECT * FROM plant_price")).isEqualTo(before);
+    assertThat(historyCount()).isZero();
+  }
+
+  @Test
   void recordsIntentAndHistoryWithoutChangingAnyPriceOrVersion() throws Exception {
     Map<String, Object> price = db.queryForMap("SELECT * FROM plant_price");
     mvc.perform(request("ADMIN", 1, "{\"status\":\"SUSPENDED\",\"reason\":\"  점검  \"}"))

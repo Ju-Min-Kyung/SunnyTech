@@ -10,6 +10,13 @@
     SELECT version, valuation_id, unit_price_krw, trading_status, effective_at, valid_until_at
     FROM plant_price WHERE plant_id = #{plantId} AND version = #{version}
   </select>
+  <update id="initAdminStatus">
+    UPDATE plant
+    SET admin_trading_status = COALESCE(admin_trading_status, #{status}),
+        admin_status_updated_at = COALESCE(admin_status_updated_at, #{initialUpdatedAt}),
+        updated_at = updated_at
+    WHERE id = #{plantId}
+  </update>
   <insert id="insertHistory">
     INSERT INTO plant_trading_status_history
       (plant_id, previous_status, status, reason, price_version, changed_at)
