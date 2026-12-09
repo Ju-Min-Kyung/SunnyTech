@@ -130,6 +130,20 @@ class PlantIssuanceIntegrationTest {
   }
 
   @Test
+  void rejectsForecastWhoseDeclaredStartIsNotAMonthBoundary() throws Exception {
+    seed(12, 30L, 100L);
+    db.update("UPDATE forecast SET start_month=DATE '2026-01-15' WHERE id=12");
+    db.update(
+        "UPDATE forecast_month SET target_month=DATE '2027-01-01'"
+            + " WHERE forecast_id=12 AND target_month=DATE '2026-01-01'");
+
+    mvc.perform(authenticatedPost(12, "ADMIN"))
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.code").value("VALUATION_UNAVAILABLE"));
+    assertThat(scalar("SELECT COUNT(*) FROM account WHERE plant_id=12")).isZero();
+  }
+
+  @Test
   void recordsOneTimeFundingEvenWhenReserveRoundsToZero() throws Exception {
     seed(9, 1L, 9L);
     mvc.perform(authenticatedPost(9, "ADMIN"))
