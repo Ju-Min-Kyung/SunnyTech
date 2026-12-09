@@ -11,6 +11,58 @@
     }
   },
   "paths": {
+    "/api/v1/admin/plants/{plantId}/trading-status": {
+      "patch": {
+        "operationId": "changePlantTradingStatus",
+        "summary": "API-ADM-05 상품 상태 변경",
+        "description": "ADMIN 세션과 CSRF 토큰이 필요하다. ACTIVE와 SUSPENDED 간 관리자 상태 변경은 plant 잠금 아래 상태·변경시각과 이력을 하나의 트랜잭션으로 저장한다. 가격 버전·단가·valuation·유효기간은 변경하지 않는다. 같은 상태는 이력을 추가하지 않고 기존 상태 변경시각을 반환한다. 만료되거나 아직 유효하지 않은 가격에서도 상태 변경은 성공하나 buyable/redeemable은 false다. 새 가격 적용은 관리자 SUSPENDED를 해제하지 않는다. CLOSED 입력은 400이며 미발행 또는 기존 DRAFT/CLOSED는 409다. 운영 종료일은 KST 날짜 기준 당일까지 포함한다. redeemable은 상태·가격·운영시작에 따른 허용 여부이며 보유량 또는 환매 재원의 보장이 아니다. 실제 거래에서 같은 잠금 아래 다시 검증해야 한다.",
+        "security": [{"sessionCookie": []}],
+        "parameters": [
+          {"in": "path", "name": "plantId", "required": true, "schema": {"type": "integer", "format": "int64", "minimum": 1}},
+          {"in": "header", "name": "X-CSRF-TOKEN", "required": true, "schema": {"type": "string"}}
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {
+            "schema": {
+              "type": "object",
+              "required": ["status", "reason"],
+              "properties": {
+                "status": {"type": "string", "enum": ["ACTIVE", "SUSPENDED"]},
+                "reason": {"type": "string", "minLength": 1, "description": "앞뒤 공백 제거 후 1~255자. 공백만 입력할 수 없으며 상태 변경 이력에 관리자 사유를 보존한다. 원본 문자열의 앞뒤 공백은 길이 제한에 포함하지 않는다."}
+              }
+            },
+            "example": {"status": "SUSPENDED", "reason": "신규 투자 일시 중단"}
+          }}
+        },
+        "responses": {
+          "200": {
+            "description": "상태 변경 완료 또는 동일 상태 재요청",
+            "content": {"application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["plantId", "priceVersion", "previousStatus", "status", "buyable", "redeemable", "updatedAt"],
+                "properties": {
+                  "plantId": {"type": "integer", "format": "int64", "minimum": 1},
+                  "priceVersion": {"type": "string", "description": "현재 가격 버전. 관리자 상태 변경만으로는 바뀌지 않는다."},
+                  "previousStatus": {"type": "string", "enum": ["ACTIVE", "SUSPENDED"]},
+                  "status": {"type": "string", "enum": ["ACTIVE", "SUSPENDED"]},
+                  "buyable": {"type": "boolean"},
+                  "redeemable": {"type": "boolean"},
+                  "updatedAt": {"type": "string", "format": "date-time", "description": "관리자 상태 변경 시각(KST). 동일 상태 재요청에서는 기존 시각. 관리자 상태 저장 전 발행 상품은 기존 plant.updated_at을 사용한다."}
+                }
+              },
+              "example": {"plantId": 1, "priceVersion": "v14", "previousStatus": "ACTIVE", "status": "SUSPENDED", "buyable": false, "redeemable": true, "updatedAt": "2026-12-02T10:00:00+09:00"}
+            }}
+          },
+          "400": {"description": "INVALID_REQUEST: 잘못된 JSON, plantId, status 또는 reason", "content": {"application/json": {"schema": {"type": "object", "required": ["code", "message"], "properties": {"code": {"type": "string", "enum": ["INVALID_REQUEST"]}, "message": {"type": "string"}}}, "example": {"code": "INVALID_REQUEST", "message": "요청 JSON 형식을 확인해 주세요."}}}},
+          "401": {"description": "유효한 CSRF 토큰을 전달했지만 인증 세션 없음", "content": {"application/json": {"schema": {"type": "object", "required": ["code"], "properties": {"code": {"type": "string", "enum": ["UNAUTHORIZED"]}}}, "example": {"code": "UNAUTHORIZED"}}}},
+          "403": {"description": "ADMIN 권한 없음 또는 CSRF 토큰 누락·불일치. CSRF 검증은 권한 검사보다 먼저 실행된다.", "content": {"application/json": {"schema": {"type": "object", "required": ["code"], "properties": {"code": {"type": "string", "enum": ["FORBIDDEN", "INVALID_CSRF_TOKEN"]}}}, "example": {"code": "FORBIDDEN"}}}},
+          "404": {"description": "발전소 없음", "content": {"application/json": {"schema": {"type": "object", "required": ["code"], "properties": {"code": {"type": "string", "enum": ["PLANT_NOT_FOUND"]}, "message": {"type": "string", "nullable": true}}}, "example": {"code": "PLANT_NOT_FOUND"}}}},
+          "409": {"description": "발행 전, 현재 가격 없음 또는 기존 DRAFT/CLOSED 상태", "content": {"application/json": {"schema": {"type": "object", "required": ["code"], "properties": {"code": {"type": "string", "enum": ["TRADING_SUSPENDED"]}, "message": {"type": "string", "nullable": true}}}, "example": {"code": "TRADING_SUSPENDED"}}}}
+        }
+      }
+    },
     "/api/v1/members/me": {
       "get": {
         "operationId": "getCurrentMember",
