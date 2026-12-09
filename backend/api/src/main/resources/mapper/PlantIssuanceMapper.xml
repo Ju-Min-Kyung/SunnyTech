@@ -18,6 +18,7 @@
           AND v.valuation_status = 'SUCCESS'
           AND v.valued_at IS NOT NULL
           AND v.discount_rate_pct = p.discount_rate_pct
+          AND f.horizon_months = 12
           AND f.horizon_months = (
               SELECT COUNT(*)
               FROM forecast_month fm

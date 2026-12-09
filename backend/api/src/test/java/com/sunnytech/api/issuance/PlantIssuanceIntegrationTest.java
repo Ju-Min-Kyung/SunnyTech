@@ -6,6 +6,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.time.LocalDate;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
@@ -104,13 +105,28 @@ class PlantIssuanceIntegrationTest {
   void rejectsForecastGapsAndChangedDiscountRate() throws Exception {
     seed(7, 30L, 100L);
     seed(8, 30L, 100L);
-    db.update("UPDATE forecast_month SET target_month=DATE '2026-02-01' WHERE forecast_id=7");
+    db.update(
+        "UPDATE forecast_month SET target_month=DATE '2027-01-01'"
+            + " WHERE forecast_id=7 AND target_month=DATE '2026-01-01'");
     db.update("UPDATE plant SET discount_rate_pct=6 WHERE id=8");
     for (long plantId : List.of(7L, 8L)) {
       mvc.perform(authenticatedPost(plantId, "ADMIN"))
           .andExpect(status().isConflict())
           .andExpect(jsonPath("$.code").value("VALUATION_UNAVAILABLE"));
     }
+  }
+
+  @Test
+  void rejectsCompleteOneMonthForecast() throws Exception {
+    seed(11, 30L, 100L);
+    db.update("UPDATE forecast SET horizon_months=1 WHERE id=11");
+    db.update(
+        "DELETE FROM forecast_month WHERE forecast_id=11 AND target_month > DATE '2026-01-01'");
+
+    mvc.perform(authenticatedPost(11, "ADMIN"))
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.code").value("VALUATION_UNAVAILABLE"));
+    assertThat(scalar("SELECT COUNT(*) FROM account WHERE plant_id=11")).isZero();
   }
 
   @Test
@@ -201,12 +217,15 @@ class PlantIssuanceIntegrationTest {
         INSERT INTO forecast (id, plant_id, as_of, data_as_of, start_month, horizon_months,
                               model_version, input_hash, inputs_json, assumptions_json)
         VALUES (?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, DATE '2026-01-01',
-                1, 'test', ?, '{}', '{}')
+                12, 'test', ?, '{}', '{}')
         """,
         id,
         id,
         Long.toString(id));
-    db.update("INSERT INTO forecast_month VALUES (?, DATE '2026-01-01', 1, 1, 1)", id);
+    for (int month = 1; month <= 12; month++) {
+      db.update(
+          "INSERT INTO forecast_month VALUES (?, ?, 1, 1, 1)", id, LocalDate.of(2026, month, 1));
+    }
     db.update(
         """
         INSERT INTO valuation (id, plant_id, forecast_id, estimated_plant_value_krw,
