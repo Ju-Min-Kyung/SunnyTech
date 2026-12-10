@@ -57,7 +57,7 @@ public class SessionSecurityConfiguration {
             .map(String::strip)
             .filter(origin -> !origin.isEmpty())
             .toList());
-    cors.setAllowedMethods(List.of("GET", "POST", "DELETE", "OPTIONS"));
+    cors.setAllowedMethods(List.of("GET", "POST", "PATCH", "DELETE", "OPTIONS"));
     cors.setAllowedHeaders(List.of("Content-Type", "X-CSRF-TOKEN"));
     cors.setAllowCredentials(true);
     UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
@@ -127,6 +127,8 @@ public class SessionSecurityConfiguration {
                     .hasAnyRole("USER", "ADMIN")
                     .requestMatchers(logoutRequest)
                     .hasAnyRole("USER", "ADMIN")
+                    .requestMatchers(HttpMethod.PATCH, "/api/v1/admin/plants/*/trading-status")
+                    .hasRole("ADMIN")
                     .requestMatchers(issuanceRequest)
                     .hasRole("ADMIN")
                     .requestMatchers(HttpMethod.GET, "/api/v1/accounts/me")
