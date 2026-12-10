@@ -65,6 +65,9 @@ public class SessionSecurityConfiguration {
     var logoutRequest =
         PathPatternRequestMatcher.withDefaults()
             .matcher(HttpMethod.DELETE, "/api/v1/sessions/current");
+    var issuanceRequest =
+        PathPatternRequestMatcher.withDefaults()
+            .matcher(HttpMethod.POST, "/api/v1/admin/plants/{plantId}/issuance");
     var trustResolver = new AuthenticationTrustResolverImpl();
 
     return http.cors(config -> config.configurationSource(source))
@@ -82,10 +85,9 @@ public class SessionSecurityConfiguration {
                                                 .getRequestURI()
                                                 .substring(request.getContextPath().length())
                                             : request.getServletPath()),
-                        // Unauthenticated logout is reported as 401 without creating a CSRF
-                        // session.
+                        // Anonymous logout and issuance return 401 without creating a CSRF session.
                         request ->
-                            logoutRequest.matches(request)
+                            (logoutRequest.matches(request) || issuanceRequest.matches(request))
                                 && !trustResolver.isAuthenticated(
                                     SecurityContextHolder.getContext().getAuthentication())))
         .securityContext(config -> config.securityContextRepository(contexts))
@@ -127,6 +129,12 @@ public class SessionSecurityConfiguration {
                     .hasAnyRole("USER", "ADMIN")
                     .requestMatchers(HttpMethod.PATCH, "/api/v1/admin/plants/*/trading-status")
                     .hasRole("ADMIN")
+                    .requestMatchers(issuanceRequest)
+                    .hasRole("ADMIN")
+                    .requestMatchers(HttpMethod.GET, "/api/v1/accounts/me")
+                    .hasRole("USER")
+                    .requestMatchers(HttpMethod.HEAD, "/api/v1/accounts/me")
+                    .hasRole("USER")
                     .anyRequest()
                     .authenticated())
         .build();
