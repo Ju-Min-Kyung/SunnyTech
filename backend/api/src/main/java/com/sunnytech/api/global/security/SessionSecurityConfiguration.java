@@ -58,7 +58,7 @@ public class SessionSecurityConfiguration {
             .filter(origin -> !origin.isEmpty())
             .toList());
     cors.setAllowedMethods(List.of("GET", "POST", "PATCH", "DELETE", "OPTIONS"));
-    cors.setAllowedHeaders(List.of("Content-Type", "X-CSRF-TOKEN"));
+    cors.setAllowedHeaders(List.of("Content-Type", "X-CSRF-TOKEN", "Idempotency-Key"));
     cors.setAllowCredentials(true);
     UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
     source.registerCorsConfiguration("/api/**", cors);
@@ -68,6 +68,8 @@ public class SessionSecurityConfiguration {
     var issuanceRequest =
         PathPatternRequestMatcher.withDefaults()
             .matcher(HttpMethod.POST, "/api/v1/admin/plants/{plantId}/issuance");
+    var tradeRequest =
+        PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/api/v1/trades");
     var trustResolver = new AuthenticationTrustResolverImpl();
 
     return http.cors(config -> config.configurationSource(source))
@@ -85,9 +87,12 @@ public class SessionSecurityConfiguration {
                                                 .getRequestURI()
                                                 .substring(request.getContextPath().length())
                                             : request.getServletPath()),
-                        // Anonymous logout and issuance return 401 without creating a CSRF session.
+                        // Anonymous requests to protected mutations return 401 before requiring
+                        // CSRF.
                         request ->
-                            (logoutRequest.matches(request) || issuanceRequest.matches(request))
+                            (logoutRequest.matches(request)
+                                    || issuanceRequest.matches(request)
+                                    || tradeRequest.matches(request))
                                 && !trustResolver.isAuthenticated(
                                     SecurityContextHolder.getContext().getAuthentication())))
         .securityContext(config -> config.securityContextRepository(contexts))
@@ -127,6 +132,8 @@ public class SessionSecurityConfiguration {
                     .hasAnyRole("USER", "ADMIN")
                     .requestMatchers(logoutRequest)
                     .hasAnyRole("USER", "ADMIN")
+                    .requestMatchers(tradeRequest)
+                    .hasRole("USER")
                     .requestMatchers(HttpMethod.PATCH, "/api/v1/admin/plants/*/trading-status")
                     .hasRole("ADMIN")
                     .requestMatchers(issuanceRequest)
