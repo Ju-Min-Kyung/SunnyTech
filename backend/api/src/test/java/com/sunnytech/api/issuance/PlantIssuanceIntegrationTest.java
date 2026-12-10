@@ -2,6 +2,7 @@ package com.sunnytech.api.issuance;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -15,6 +16,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
@@ -34,7 +36,7 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
     properties = {
       "spring.datasource.url=jdbc:h2:mem:issuance;MODE=MySQL",
       "spring.sql.init.mode=always",
-      "spring.sql.init.schema-locations=classpath:db/issuance-h2.sql"
+      "spring.sql.init.schema-locations=classpath:db/issuance-h2.sql,classpath:db/migration/V3__plant_price_status_change_reason.sql,classpath:db/migration/V4__separate_admin_trading_status.sql"
     })
 @ActiveProfiles("test")
 @AutoConfigureMockMvc
@@ -43,6 +45,48 @@ class PlantIssuanceIntegrationTest {
 
   @Autowired private JdbcTemplate db;
   @Autowired private MockMvc mvc;
+
+  @Test
+  void changesTradingStatusOfNewlyIssuedPlantWithoutReplacingItsPrice() throws Exception {
+    seed(101, 30L, 100L);
+    mvc.perform(authenticatedPost(101, "ADMIN"))
+        .andExpect(status().isCreated())
+        .andExpect(jsonPath("$.status").value("ACTIVE"))
+        .andExpect(jsonPath("$.priceVersion").value("v1"));
+    var initialPrice = db.queryForMap("SELECT * FROM plant_price WHERE plant_id=101");
+
+    String statusPath = "/api/v1/admin/plants/{plantId}/trading-status";
+    mvc.perform(
+            authenticate(patch(statusPath, 101), "ADMIN")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"status\":\"SUSPENDED\",\"reason\":\"운영 점검\"}"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.previousStatus").value("ACTIVE"))
+        .andExpect(jsonPath("$.status").value("SUSPENDED"))
+        .andExpect(jsonPath("$.priceVersion").value("v1"))
+        .andExpect(jsonPath("$.buyable").value(false))
+        .andExpect(jsonPath("$.redeemable").value(true));
+    mvc.perform(
+            authenticate(patch(statusPath, 101), "ADMIN")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"status\":\"ACTIVE\",\"reason\":\"점검 완료\"}"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.previousStatus").value("SUSPENDED"))
+        .andExpect(jsonPath("$.status").value("ACTIVE"))
+        .andExpect(jsonPath("$.priceVersion").value("v1"))
+        .andExpect(jsonPath("$.buyable").value(true))
+        .andExpect(jsonPath("$.redeemable").value(true));
+
+    assertThat(db.queryForMap("SELECT * FROM plant_price WHERE plant_id=101"))
+        .isEqualTo(initialPrice);
+    assertThat(
+            scalar(
+                "SELECT COUNT(*) FROM plant_trading_status_history WHERE plant_id=101 AND price_version='v1'"))
+        .isEqualTo(2);
+    assertThat(scalar("SELECT balance_krw FROM account WHERE plant_id=101 AND kind='TRADING'"))
+        .isEqualTo(9);
+    assertThat(scalar("SELECT quantity FROM holding WHERE plant_id=101")).isEqualTo(3);
+  }
 
   @Test
   void issuesWholeUnitsAndFundsTheTradingAccount() throws Exception {
@@ -257,6 +301,11 @@ class PlantIssuanceIntegrationTest {
   }
 
   private static MockHttpServletRequestBuilder authenticatedPost(long plantId, String role) {
+    return authenticate(post(PATH, plantId), role);
+  }
+
+  private static MockHttpServletRequestBuilder authenticate(
+      MockHttpServletRequestBuilder builder, String role) {
     var session = new MockHttpSession();
     var auth =
         UsernamePasswordAuthenticationToken.authenticated(
@@ -272,6 +321,6 @@ class PlantIssuanceIntegrationTest {
     new XorCsrfTokenRequestAttributeHandler()
         .handle(request, new MockHttpServletResponse(), () -> token);
     var masked = (CsrfToken) request.getAttribute(CsrfToken.class.getName());
-    return post(PATH, plantId).session(session).header(masked.getHeaderName(), masked.getToken());
+    return builder.session(session).header(masked.getHeaderName(), masked.getToken());
   }
 }
