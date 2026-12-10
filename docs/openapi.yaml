@@ -11,6 +11,487 @@
     }
   },
   "paths": {
+    "/api/v1/trades": {
+      "post": {
+        "operationId": "executeTrade",
+        "summary": "API-INV-01 조각 매수·환매",
+        "description": "로그인한 USER의 모의 거래를 체결한다. 동일 멱등 키의 성공 요청은 가격 검증 전에 확인하고 최초 체결 결과를 반환한다.",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "example": "0f5cb676-6063-4b07-889c-7d3fa238a48f"
+          },
+          {
+            "name": "X-CSRF-TOKEN",
+            "in": "header",
+            "required": true,
+            "schema": {"type": "string"}
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "plantId",
+                  "side",
+                  "quantity",
+                  "priceVersion"
+                ],
+                "properties": {
+                  "plantId": {
+                    "type": "integer",
+                    "format": "int64",
+                    "minimum": 1
+                  },
+                  "side": {
+                    "type": "string",
+                    "enum": [
+                      "BUY",
+                      "REDEEM"
+                    ]
+                  },
+                  "quantity": {
+                    "type": "integer",
+                    "format": "int64",
+                    "minimum": 1
+                  },
+                  "priceVersion": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64
+                  }
+                }
+              },
+              "example": {
+                "plantId": 1,
+                "side": "BUY",
+                "quantity": 2,
+                "priceVersion": "v12"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "기존 체결 결과 재응답",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "tradeId",
+                    "tradeSeq",
+                    "acquisitionCostKrw",
+                    "plantId",
+                    "side",
+                    "status",
+                    "executedAt",
+                    "quantity",
+                    "unitPriceKrw",
+                    "amountKrw",
+                    "priceVersion",
+                    "remainingCashKrw",
+                    "holdingQuantity",
+                    "realizedPnlKrw"
+                  ],
+                  "properties": {
+                    "tradeId": {
+                      "type": "integer",
+                      "format": "int64",
+                      "minimum": 1
+                    },
+                    "tradeSeq": {
+                      "type": "integer",
+                      "format": "int64",
+                      "minimum": 1
+                    },
+                    "acquisitionCostKrw": {
+                      "type": "integer",
+                      "format": "int64",
+                      "minimum": 0
+                    },
+                    "plantId": {
+                      "type": "integer",
+                      "format": "int64",
+                      "minimum": 1
+                    },
+                    "side": {
+                      "type": "string",
+                      "enum": [
+                        "BUY",
+                        "REDEEM"
+                      ]
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "COMPLETED"
+                      ]
+                    },
+                    "executedAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "quantity": {
+                      "type": "integer",
+                      "format": "int64",
+                      "minimum": 1
+                    },
+                    "unitPriceKrw": {
+                      "type": "integer",
+                      "format": "int64",
+                      "minimum": 1
+                    },
+                    "amountKrw": {
+                      "type": "integer",
+                      "format": "int64",
+                      "minimum": 1
+                    },
+                    "priceVersion": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 64
+                    },
+                    "remainingCashKrw": {
+                      "type": "integer",
+                      "format": "int64",
+                      "minimum": 0
+                    },
+                    "holdingQuantity": {
+                      "type": "integer",
+                      "format": "int64",
+                      "minimum": 0
+                    },
+                    "realizedPnlKrw": {
+                      "type": "integer",
+                      "format": "int64",
+                      "nullable": true
+                    }
+                  }
+                },
+                "example": {
+                  "tradeId": 1,
+                  "tradeSeq": 1,
+                  "acquisitionCostKrw": 20000,
+                  "plantId": 1,
+                  "side": "BUY",
+                  "status": "COMPLETED",
+                  "executedAt": "2026-12-02T10:00:00+09:00",
+                  "quantity": 2,
+                  "unitPriceKrw": 10000,
+                  "amountKrw": 20000,
+                  "priceVersion": "v12",
+                  "remainingCashKrw": 9980000,
+                  "holdingQuantity": 2,
+                  "realizedPnlKrw": null
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "최초 체결 성공",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "tradeId",
+                    "tradeSeq",
+                    "acquisitionCostKrw",
+                    "plantId",
+                    "side",
+                    "status",
+                    "executedAt",
+                    "quantity",
+                    "unitPriceKrw",
+                    "amountKrw",
+                    "priceVersion",
+                    "remainingCashKrw",
+                    "holdingQuantity",
+                    "realizedPnlKrw"
+                  ],
+                  "properties": {
+                    "tradeId": {
+                      "type": "integer",
+                      "format": "int64",
+                      "minimum": 1
+                    },
+                    "tradeSeq": {
+                      "type": "integer",
+                      "format": "int64",
+                      "minimum": 1
+                    },
+                    "acquisitionCostKrw": {
+                      "type": "integer",
+                      "format": "int64",
+                      "minimum": 0
+                    },
+                    "plantId": {
+                      "type": "integer",
+                      "format": "int64",
+                      "minimum": 1
+                    },
+                    "side": {
+                      "type": "string",
+                      "enum": [
+                        "BUY",
+                        "REDEEM"
+                      ]
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "COMPLETED"
+                      ]
+                    },
+                    "executedAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "quantity": {
+                      "type": "integer",
+                      "format": "int64",
+                      "minimum": 1
+                    },
+                    "unitPriceKrw": {
+                      "type": "integer",
+                      "format": "int64",
+                      "minimum": 1
+                    },
+                    "amountKrw": {
+                      "type": "integer",
+                      "format": "int64",
+                      "minimum": 1
+                    },
+                    "priceVersion": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 64
+                    },
+                    "remainingCashKrw": {
+                      "type": "integer",
+                      "format": "int64",
+                      "minimum": 0
+                    },
+                    "holdingQuantity": {
+                      "type": "integer",
+                      "format": "int64",
+                      "minimum": 0
+                    },
+                    "realizedPnlKrw": {
+                      "type": "integer",
+                      "format": "int64",
+                      "nullable": true
+                    }
+                  }
+                },
+                "example": {
+                  "tradeId": 1,
+                  "tradeSeq": 1,
+                  "acquisitionCostKrw": 20000,
+                  "plantId": 1,
+                  "side": "BUY",
+                  "status": "COMPLETED",
+                  "executedAt": "2026-12-02T10:00:00+09:00",
+                  "quantity": 2,
+                  "unitPriceKrw": 10000,
+                  "amountKrw": 20000,
+                  "priceVersion": "v12",
+                  "remainingCashKrw": 9980000,
+                  "holdingQuantity": 2,
+                  "realizedPnlKrw": null
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "INVALID_QUANTITY / INVALID_TRADE_SIDE / IDEMPOTENCY_KEY_REQUIRED / INVALID_REQUEST",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "INVALID_QUANTITY",
+                        "INVALID_TRADE_SIDE",
+                        "IDEMPOTENCY_KEY_REQUIRED",
+                        "INVALID_REQUEST"
+                      ]
+                    }
+                  }
+                },
+                "example": {
+                  "code": "INVALID_QUANTITY"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHORIZED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "UNAUTHORIZED"
+                      ]
+                    }
+                  }
+                },
+                "example": {
+                  "code": "UNAUTHORIZED"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN / INVALID_CSRF_TOKEN",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "FORBIDDEN",
+                        "INVALID_CSRF_TOKEN"
+                      ]
+                    }
+                  }
+                },
+                "example": {
+                  "code": "FORBIDDEN"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "PLANT_NOT_FOUND",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "PLANT_NOT_FOUND"
+                      ]
+                    }
+                  }
+                },
+                "example": {
+                  "code": "PLANT_NOT_FOUND"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "PRICE_VERSION_MISMATCH / PRICE_EXPIRED / IDEMPOTENCY_KEY_CONFLICT / INSUFFICIENT_BALANCE / INSUFFICIENT_INVENTORY / INSUFFICIENT_UNITS / INSUFFICIENT_REDEMPTION_FUNDS / TRADING_SUSPENDED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "PRICE_VERSION_MISMATCH",
+                        "PRICE_EXPIRED",
+                        "IDEMPOTENCY_KEY_CONFLICT",
+                        "INSUFFICIENT_BALANCE",
+                        "INSUFFICIENT_INVENTORY",
+                        "INSUFFICIENT_UNITS",
+                        "INSUFFICIENT_REDEMPTION_FUNDS",
+                        "TRADING_SUSPENDED"
+                      ]
+                    }
+                  }
+                },
+                "example": {
+                  "code": "PRICE_VERSION_MISMATCH"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "TRADE_PROCESSING_FAILED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["code"],
+                  "properties": {
+                    "code": {"type": "string", "enum": ["TRADE_PROCESSING_FAILED"]}
+                  }
+                },
+                "example": {"code": "TRADE_PROCESSING_FAILED"}
+              }
+            }
+          },
+          "503": {
+            "description": "TRADE_TEMPORARILY_UNAVAILABLE",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "TRADE_TEMPORARILY_UNAVAILABLE"
+                      ]
+                    }
+                  }
+                },
+                "example": {
+                  "code": "TRADE_TEMPORARILY_UNAVAILABLE"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/admin/plants/{plantId}/issuance": {
       "post": {
         "operationId": "issueInvestmentProduct",
