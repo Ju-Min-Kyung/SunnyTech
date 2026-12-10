@@ -129,6 +129,10 @@ public class SessionSecurityConfiguration {
                     .hasAnyRole("USER", "ADMIN")
                     .requestMatchers(issuanceRequest)
                     .hasRole("ADMIN")
+                    .requestMatchers(HttpMethod.GET, "/api/v1/accounts/me")
+                    .hasRole("USER")
+                    .requestMatchers(HttpMethod.HEAD, "/api/v1/accounts/me")
+                    .hasRole("USER")
                     .anyRequest()
                     .authenticated())
         .build();
