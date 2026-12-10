@@ -55,7 +55,9 @@ class RevenueApiTest {
           market_region VARCHAR(32), trade_date DATE, average_price_krw DECIMAL(24,9),
           trade_volume BIGINT, data_status VARCHAR(32), PRIMARY KEY (market_region, trade_date))
         """);
-    db.update("INSERT INTO plant VALUES (1, 'LAND', 1.25, 930, ?)", START.minusMinutes(45));
+    db.update(
+        "INSERT INTO plant VALUES (1, 'LAND', 1.25, 930, ?)",
+        LocalDateTime.parse("2026-08-31T12:15"));
     db.update(
         """
         INSERT INTO rec_daily VALUES
@@ -97,8 +99,53 @@ class RevenueApiTest {
   }
 
   @Test
+  void usesKoreanMonthAndNextHourForUtcIssuance() throws Exception {
+    var septemberStart = LocalDateTime.parse("2026-09-01T00:00");
+    db.update(
+        "UPDATE plant SET issued_at = ?, monthly_cost_krw = 720 WHERE id=1",
+        LocalDateTime.parse("2026-08-31T15:30"));
+    for (int hour = 0; hour < 720; hour++) {
+      generation(septemberStart.plusHours(hour), hour == 0 ? 5000 : 1);
+      price("LAND", septemberStart.plusHours(hour), 100);
+    }
+
+    mvc.perform(months(1, "2026-08", "2026-10"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.items[0].settlementEligible").value(false))
+        .andExpect(jsonPath("$.items[0].operatingCostKrw").value(720))
+        .andExpect(jsonPath("$.items[1].generationKwh").value(719))
+        .andExpect(jsonPath("$.items[1].smpRevenueKrw").value(71900))
+        .andExpect(jsonPath("$.items[1].operatingCostKrw").value(719))
+        .andExpect(jsonPath("$.items[1].settlementEligible").value(true));
+  }
+
+  @Test
+  void skipsIssuanceMonthWhenFirstEligibleHourFallsInNextMonth() throws Exception {
+    var septemberStart = LocalDateTime.parse("2026-09-01T00:00");
+    db.update(
+        "UPDATE plant SET issued_at = ?, monthly_cost_krw = 720 WHERE id=1",
+        LocalDateTime.parse("2026-08-31T14:30"));
+    generation(septemberStart.minusHours(1), 5000);
+    price("LAND", septemberStart.minusHours(1), 100);
+    for (int hour = 0; hour < 720; hour++) {
+      generation(septemberStart.plusHours(hour), 1);
+      price("LAND", septemberStart.plusHours(hour), 100);
+    }
+
+    mvc.perform(months(1, "2026-08", "2026-10"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.items[0].generationKwh").value(nullValue()))
+        .andExpect(jsonPath("$.items[0].operatingCostKrw").value(0))
+        .andExpect(jsonPath("$.items[0].settlementEligible").value(false))
+        .andExpect(jsonPath("$.items[1].generationKwh").value(720))
+        .andExpect(jsonPath("$.items[1].smpRevenueKrw").value(72000))
+        .andExpect(jsonPath("$.items[1].operatingCostKrw").value(720))
+        .andExpect(jsonPath("$.items[1].settlementEligible").value(true));
+  }
+
+  @Test
   void measuredZeroKeepsOperatingLossAndClampsDistribution() throws Exception {
-    db.update("UPDATE plant SET issued_at = ? WHERE id=1", START);
+    db.update("UPDATE plant SET issued_at = ? WHERE id=1", LocalDateTime.parse("2026-08-31T13:00"));
     for (int i = 0; i < 2; i++) {
       generation(START.plusHours(i), 0);
       price("LAND", START.plusHours(i), 100);
