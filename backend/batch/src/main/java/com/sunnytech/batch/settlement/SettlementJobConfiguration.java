@@ -1,0 +1,101 @@
+package com.sunnytech.batch.settlement;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.batch.core.BatchStatus;
+import org.springframework.batch.core.Job;
+import org.springframework.batch.core.JobExecution;
+import org.springframework.batch.core.JobExecutionListener;
+import org.springframework.batch.core.JobParametersBuilder;
+import org.springframework.batch.core.job.builder.JobBuilder;
+import org.springframework.batch.core.launch.JobLauncher;
+import org.springframework.batch.core.repository.JobRepository;
+import org.springframework.batch.core.step.builder.StepBuilder;
+import org.springframework.batch.repeat.RepeatStatus;
+import org.springframework.boot.ApplicationRunner;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.transaction.PlatformTransactionManager;
+
+@Configuration(proxyBeanMethods = false)
+@ConditionalOnProperty(name = "settlement.run.enabled", havingValue = "true")
+class SettlementJobConfiguration {
+  private static final Logger LOG = LoggerFactory.getLogger(SettlementJobConfiguration.class);
+
+  @Bean
+  Job monthlySettlementJob(
+      JobRepository jobs, PlatformTransactionManager transactions, SettlementWorker worker) {
+    var snapshot =
+        new StepBuilder("freezeMonthlySettlement", jobs)
+            .tasklet(
+                (contribution, context) -> {
+                  worker.prepare(
+                      contribution.getStepExecution().getJobParameters().getLong("settlementId"));
+                  return RepeatStatus.FINISHED;
+                },
+                transactions)
+            .build();
+    var payout =
+        new StepBuilder("payMonthlySettlement", jobs)
+            .tasklet(
+                (contribution, context) -> {
+                  worker.pay(
+                      contribution.getStepExecution().getJobParameters().getLong("settlementId"));
+                  return RepeatStatus.FINISHED;
+                },
+                transactions)
+            .build();
+    return new JobBuilder("monthlySettlement", jobs)
+        .listener(
+            new JobExecutionListener() {
+              @Override
+              public void beforeJob(JobExecution execution) {
+                worker.recordExecution(
+                    execution.getJobParameters().getLong("runId"), execution.getId());
+              }
+            })
+        .start(snapshot)
+        .next(payout)
+        .build();
+  }
+
+  @Bean
+  ApplicationRunner settlementQueueRunner(
+      JobLauncher launcher, Job monthlySettlementJob, SettlementWorker worker) {
+    return args -> {
+      for (var run : worker.queued()) {
+        if (!worker.claim(run)) {
+          continue;
+        }
+        JobExecution execution;
+        try {
+          execution =
+              launcher.run(
+                  monthlySettlementJob,
+                  new JobParametersBuilder()
+                      .addLong("plantId", run.plant())
+                      .addString("settlementMonth", run.month().toString().substring(0, 7))
+                      .addLong("settlementId", run.settlement(), false)
+                      .addLong("runId", run.id(), false)
+                      .toJobParameters());
+        } catch (org.springframework.batch.core.JobExecutionException | RuntimeException failure) {
+          LOG.error(
+              "Settlement launch failed for run {} ({})",
+              run.id(),
+              failure.getClass().getSimpleName());
+          worker.fail(run, "BATCH_START_FAILED");
+          continue;
+        }
+        if (execution.getStatus() == BatchStatus.COMPLETED) {
+          worker.complete(run);
+        } else {
+          boolean reconciliation =
+              execution.getAllFailureExceptions().stream()
+                  .anyMatch(SettlementReconciliationException::matches);
+          worker.fail(run, reconciliation ? "RECONCILIATION_FAILED" : "BATCH_EXECUTION_FAILED");
+        }
+      }
+    };
+  }
+}

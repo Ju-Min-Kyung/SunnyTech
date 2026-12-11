@@ -70,6 +70,9 @@ public class SessionSecurityConfiguration {
             .matcher(HttpMethod.POST, "/api/v1/admin/plants/{plantId}/issuance");
     var tradeRequest =
         PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/api/v1/trades");
+    var settlementRunRequest =
+        PathPatternRequestMatcher.withDefaults()
+            .matcher(HttpMethod.POST, "/api/v1/admin/settlements/{plantId}/{month}/runs");
     var trustResolver = new AuthenticationTrustResolverImpl();
 
     return http.cors(config -> config.configurationSource(source))
@@ -92,7 +95,8 @@ public class SessionSecurityConfiguration {
                         request ->
                             (logoutRequest.matches(request)
                                     || issuanceRequest.matches(request)
-                                    || tradeRequest.matches(request))
+                                    || tradeRequest.matches(request)
+                                    || settlementRunRequest.matches(request))
                                 && !trustResolver.isAuthenticated(
                                     SecurityContextHolder.getContext().getAuthentication())))
         .securityContext(config -> config.securityContextRepository(contexts))
@@ -135,6 +139,8 @@ public class SessionSecurityConfiguration {
                     .requestMatchers(tradeRequest)
                     .hasRole("USER")
                     .requestMatchers(HttpMethod.PATCH, "/api/v1/admin/plants/*/trading-status")
+                    .hasRole("ADMIN")
+                    .requestMatchers(settlementRunRequest)
                     .hasRole("ADMIN")
                     .requestMatchers(issuanceRequest)
                     .hasRole("ADMIN")
