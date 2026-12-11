@@ -1,0 +1,668 @@
+package com.sunnytech.batch.settlement;
+
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.sql.Statement;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.YearMonth;
+import java.time.temporal.ChronoUnit;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.support.GeneratedKeyHolder;
+import org.springframework.stereotype.Component;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
+
+@Component
+public class SettlementWorker {
+  private final JdbcTemplate jdbc;
+  private final TransactionTemplate transaction;
+  private final ObjectMapper json = new ObjectMapper();
+  private final SettlementCalculation calculation = new SettlementCalculation();
+
+  SettlementWorker(JdbcTemplate jdbc, PlatformTransactionManager manager) {
+    this.jdbc = jdbc;
+    transaction = new TransactionTemplate(manager);
+    transaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+    transaction.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
+  }
+
+  record Run(long id, long settlement, long plant, LocalDate month) {}
+
+  private record Period(
+      long id,
+      long plant,
+      LocalDate month,
+      LocalDateTime start,
+      LocalDateTime end,
+      long cutoff,
+      boolean fixed,
+      long income,
+      long platformAmount,
+      long remainder,
+      String status) {}
+
+  private record Plant(String region, BigDecimal recWeight, Long monthlyCost, long issuedUnits) {}
+
+  private record Account(long id, long balance, String kind) {}
+
+  private record Dividend(long id, long account, long scheduled, String status) {}
+
+  private record MarketDay(LocalDate day, BigDecimal price, long volume, long source) {}
+
+  private record InputHour(
+      LocalDateTime hour,
+      BigDecimal generation,
+      BigDecimal smp,
+      long generationSource,
+      long smpSource) {}
+
+  List<Run> queued() {
+    return jdbc.query(
+        """
+        SELECT o.id,s.id,s.plant_id,s.settlement_month
+        FROM operation_log o JOIN settlement s ON s.id=o.settlement_id
+        WHERE o.operation_type='SETTLEMENT_RUN' AND o.status='QUEUED' ORDER BY o.id LIMIT 100
+        """,
+        (rs, row) ->
+            new Run(rs.getLong(1), rs.getLong(2), rs.getLong(3), rs.getObject(4, LocalDate.class)));
+  }
+
+  boolean claim(Run run) {
+    return Boolean.TRUE.equals(
+        transaction.execute(
+            tx -> {
+              Period period = lockPeriod(run.settlement);
+              boolean fixedRetry = period.fixed && period.status.equals("FAILED");
+              if (!fixedRetry
+                  && !period.status.equals("PROCESSING")
+                  && !period.status.equals("READY")) {
+                return false;
+              }
+              boolean claimed =
+                  jdbc.update(
+                          """
+          UPDATE operation_log SET status='PROCESSING',started_at=UTC_TIMESTAMP(6)
+          WHERE id=? AND operation_type='SETTLEMENT_RUN' AND status='QUEUED'
+          """,
+                          run.id)
+                      == 1;
+              if (claimed && fixedRetry) {
+                jdbc.update("UPDATE settlement SET status='READY' WHERE id=?", period.id);
+              }
+              return claimed;
+            }));
+  }
+
+  void recordExecution(long runId, long execution) {
+    jdbc.update(
+        "UPDATE operation_log SET job_execution_id=? WHERE id=? AND status='PROCESSING'",
+        execution,
+        runId);
+  }
+
+  void prepare(long settlementId) {
+    transaction.executeWithoutResult(
+        tx -> {
+          Period period = lockPeriod(settlementId);
+          if (period.fixed) {
+            return;
+          }
+          Plant plant =
+              jdbc.queryForObject(
+                  """
+          SELECT market_region,rec_weight,monthly_cost_krw,total_issued_units
+          FROM plant WHERE id=?
+          """,
+                  (rs, row) ->
+                      new Plant(
+                          rs.getString(1),
+                          rs.getBigDecimal(2),
+                          rs.getObject(3, Long.class),
+                          rs.getLong(4)),
+                  period.plant);
+          if (plant == null
+              || plant.region == null
+              || plant.recWeight == null
+              || plant.recWeight.signum() < 0
+              || plant.monthlyCost == null
+              || plant.monthlyCost < 0) {
+            throw new IllegalStateException("Missing plant configuration");
+          }
+          long platform = accountFor(period.plant, "TRADING");
+          List<Long> issue =
+              jdbc.queryForList(
+                  """
+          SELECT u.delta_units FROM unit_entry u JOIN ledger_event e ON e.id=u.event_id
+          WHERE e.kind='ISSUE' AND e.issued_plant_id=? AND u.plant_id=? AND u.account_id=?
+          """,
+                  Long.class,
+                  period.plant,
+                  period.plant,
+                  platform);
+          if (!issue.equals(List.of(plant.issuedUnits))) {
+            throw new SettlementReconciliationException("Issuance ledger reconciliation failed");
+          }
+          var changes =
+              jdbc.query(
+                  """
+          SELECT t.executed_at,t.trade_seq,u.account_id,u.delta_units
+          FROM trade t JOIN ledger_event e ON e.trade_id=t.id
+          JOIN unit_entry u ON u.event_id=e.id AND u.plant_id=t.plant_id
+          WHERE t.plant_id=? AND t.trade_seq<=?
+            AND ((t.side='BUY' AND ((u.account_id=t.account_id AND u.delta_units=t.quantity)
+                    OR (u.account_id=? AND u.delta_units=-t.quantity)))
+                 OR (t.side='REDEEM' AND ((u.account_id=t.account_id AND u.delta_units=-t.quantity)
+                    OR (u.account_id=? AND u.delta_units=t.quantity))))
+          ORDER BY t.trade_seq,u.account_id
+          """,
+                  (rs, row) ->
+                      new SettlementCalculation.Change(
+                          rs.getObject(1, LocalDateTime.class).truncatedTo(ChronoUnit.SECONDS),
+                          rs.getLong(2),
+                          rs.getLong(3),
+                          rs.getLong(4)),
+                  period.plant,
+                  period.cutoff,
+                  platform,
+                  platform);
+          long count =
+              scalar(
+                  "SELECT COUNT(*) FROM trade WHERE plant_id=? AND trade_seq<=?",
+                  period.plant,
+                  period.cutoff);
+          if (count != period.cutoff || changes.size() != Math.multiplyExact(count, 2L)) {
+            throw new SettlementReconciliationException("Incomplete trade ledger");
+          }
+          LocalDateTime kstStart = period.start.plusHours(9);
+          LocalDateTime kstEnd = period.end.plusHours(9);
+          LocalDate firstDay = kstStart.toLocalDate();
+          LocalDate endDay = kstEnd.toLocalDate();
+          List<InputHour> inputs =
+              jdbc.query(
+                  """
+          SELECT g.hour_at,g.generation_kwh,p.price_krw_per_kwh,g.import_log_id,p.import_log_id
+          FROM generation_hourly g JOIN smp_hourly p ON p.hour_at=g.hour_at AND p.market_region=?
+          WHERE g.plant_id=? AND g.hour_at>=? AND g.hour_at<?
+            AND g.data_status='COMPLETE' AND g.generation_kwh IS NOT NULL
+            AND p.data_status='COMPLETE' AND p.price_krw_per_kwh IS NOT NULL
+          ORDER BY g.hour_at
+          """,
+                  (rs, row) ->
+                      new InputHour(
+                          rs.getObject(1, LocalDateTime.class),
+                          rs.getBigDecimal(2),
+                          rs.getBigDecimal(3),
+                          rs.getLong(4),
+                          rs.getLong(5)),
+                  plant.region,
+                  period.plant,
+                  kstStart.truncatedTo(ChronoUnit.HOURS),
+                  kstEnd);
+          List<MarketDay> days =
+              jdbc.query(
+                  """
+          SELECT trade_date,average_price_krw,trade_volume,import_log_id
+          FROM rec_daily WHERE market_region=? AND trade_date>=? AND trade_date<?
+            AND data_status='COMPLETE' AND trade_volume IS NOT NULL AND trade_volume>=0
+            AND (trade_volume=0 OR (average_price_krw IS NOT NULL AND average_price_krw>=0))
+          ORDER BY trade_date
+          """,
+                  (rs, row) ->
+                      new MarketDay(
+                          rs.getObject(1, LocalDate.class),
+                          rs.getBigDecimal(2),
+                          rs.getLong(3),
+                          rs.getLong(4)),
+                  plant.region,
+                  firstDay,
+                  endDay);
+          if (days.size() != ChronoUnit.DAYS.between(firstDay, endDay)) {
+            throw new IllegalStateException("Missing required REC");
+          }
+          Map<LocalDateTime, SettlementCalculation.Rate> rates = new TreeMap<>();
+          inputs.forEach(
+              input ->
+                  rates.put(
+                      input.hour.minusHours(9),
+                      new SettlementCalculation.Rate(input.generation, input.smp)));
+          BigDecimal turnover = BigDecimal.ZERO;
+          long volume = 0;
+          for (MarketDay day : days) {
+            volume = Math.addExact(volume, day.volume);
+            if (day.volume > 0) {
+              turnover = turnover.add(day.price.multiply(BigDecimal.valueOf(day.volume)));
+            }
+          }
+          if (volume == 0
+              && inputs.stream().anyMatch(input -> input.generation.signum() > 0)
+              && plant.recWeight.signum() > 0) {
+            throw new IllegalStateException("Missing calculable REC price");
+          }
+          BigDecimal recPrice =
+              volume == 0
+                  ? BigDecimal.ZERO
+                  : turnover.divide(BigDecimal.valueOf(volume), 24, RoundingMode.HALF_UP);
+          long fullMonthSeconds = YearMonth.from(period.month).lengthOfMonth() * 86400L;
+          var result =
+              calculation.calculate(
+                  period.start,
+                  period.end,
+                  fullMonthSeconds,
+                  platform,
+                  plant.issuedUnits,
+                  plant.monthlyCost,
+                  plant.recWeight,
+                  recPrice,
+                  rates,
+                  changes);
+          long duration = ChronoUnit.SECONDS.between(period.start, period.end);
+          BigDecimal smpRaw =
+              inputs.stream()
+                  .map(
+                      input -> {
+                        long coveredSeconds =
+                            input.hour.equals(kstStart.truncatedTo(ChronoUnit.HOURS))
+                                ? ChronoUnit.SECONDS.between(kstStart, input.hour.plusHours(1))
+                                : 3600;
+                        return input
+                            .generation
+                            .multiply(input.smp)
+                            .multiply(BigDecimal.valueOf(coveredSeconds))
+                            .divide(BigDecimal.valueOf(3600), 24, RoundingMode.HALF_UP);
+                      })
+                  .reduce(BigDecimal.ZERO, BigDecimal::add);
+          BigDecimal weightedSmp =
+              result.generation().signum() == 0
+                  ? null
+                  : smpRaw.divide(result.generation(), 9, RoundingMode.HALF_UP);
+          for (var allocation : result.users()) {
+            writeAllocation(period, allocation);
+          }
+          jdbc.update(
+              """
+          UPDATE settlement SET settlement_duration_seconds=?,generation_kwh=?,weighted_smp_price=?,
+            smp_revenue_krw=?,rec_quantity=?,rec_price_krw=?,rec_revenue_krw=?,total_revenue_krw=?,
+            operating_cost_krw=?,operating_pnl_krw=?,distributable_income_krw=?,total_issued_units=?,
+            platform_unit_seconds=?,platform_allocated_pnl_krw=?,allocation_factor=?,
+            platform_amount_krw=?,rounding_remainder_krw=?,data_as_of=UTC_TIMESTAMP(6),inputs_json=?,
+            snapshot_fixed_at=UTC_TIMESTAMP(6),missing_sources_json=NULL,status='READY'
+          WHERE id=? AND snapshot_fixed_at IS NULL
+          """,
+              duration,
+              result.generation().setScale(9, RoundingMode.HALF_UP),
+              weightedSmp,
+              result.smp(),
+              result.recQuantity().setScale(9, RoundingMode.HALF_UP),
+              result.recPrice().setScale(9, RoundingMode.HALF_UP),
+              result.rec(),
+              Math.addExact(result.smp(), result.rec()),
+              result.cost(),
+              Math.subtractExact(Math.addExact(result.smp(), result.rec()), result.cost()),
+              result.income(),
+              plant.issuedUnits,
+              result.platform().unitSeconds(),
+              result.platform().pnl(),
+              result.factor(),
+              result.platformAmount(),
+              result.remainder(),
+              manifest(inputs, days, plant),
+              period.id);
+        });
+  }
+
+  void pay(long settlementId) {
+    transaction.executeWithoutResult(tx -> fund(lockPeriod(settlementId)));
+    while (true) {
+      List<Long> batch =
+          transaction.execute(
+              tx ->
+                  jdbc.queryForList(
+                      """
+          SELECT id FROM dividend
+          WHERE settlement_id=? AND scheduled_amount_krw>0 AND status<>'PAID'
+          ORDER BY account_id LIMIT 100
+          """,
+                      Long.class,
+                      settlementId));
+      if (batch.isEmpty()) {
+        break;
+      }
+      for (long id : batch) {
+        try {
+          transaction.executeWithoutResult(tx -> payOne(lockPeriod(settlementId), id));
+        } catch (RuntimeException failure) {
+          transaction.executeWithoutResult(
+              tx -> {
+                lockPeriod(settlementId);
+                jdbc.update(
+                    """
+                UPDATE dividend SET status='FAILED',failure_code='DIVIDEND_PAYMENT_FAILED'
+                WHERE id=? AND settlement_id=? AND status<>'PAID'
+                """,
+                    id,
+                    settlementId);
+              });
+          throw failure;
+        }
+      }
+    }
+    transaction.executeWithoutResult(tx -> finish(lockPeriod(settlementId)));
+  }
+
+  void complete(Run run) {
+    transaction.executeWithoutResult(
+        tx -> {
+          Period period = lockPeriod(run.settlement);
+          if (!period.status.equals("COMPLETED") && !period.status.equals("NO_DIVIDEND")) {
+            throw new IllegalStateException("Job completed without a final settlement");
+          }
+          jdbc.update(
+              """
+          UPDATE operation_log SET status='COMPLETED',completed_at=UTC_TIMESTAMP(6),active_range_key=NULL
+          WHERE id=? AND status='PROCESSING'
+          """,
+              run.id);
+        });
+  }
+
+  void fail(Run run, String code) {
+    transaction.executeWithoutResult(
+        tx -> {
+          Period period = lockPeriod(run.settlement);
+          if (period.status.equals("COMPLETED") || period.status.equals("NO_DIVIDEND")) {
+            jdbc.update(
+                """
+            UPDATE operation_log SET status='COMPLETED',completed_at=UTC_TIMESTAMP(6),active_range_key=NULL
+            WHERE id=? AND status='PROCESSING'
+            """,
+                run.id);
+            return;
+          }
+          long paid =
+              scalar(
+                  "SELECT COUNT(*) FROM dividend WHERE settlement_id=? AND status='PAID'",
+                  run.settlement);
+          jdbc.update("UPDATE settlement SET status='FAILED' WHERE id=?", run.settlement);
+          jdbc.update(
+              """
+          UPDATE operation_log SET status=?,failure_code=?,completed_at=UTC_TIMESTAMP(6),
+            active_range_key=NULL WHERE id=? AND status='PROCESSING'
+          """,
+              paid > 0 ? "PARTIAL_FAILED" : "FAILED",
+              code,
+              run.id);
+        });
+  }
+
+  private void fund(Period period) {
+    if (!period.fixed) {
+      throw new IllegalStateException("Settlement snapshot missing");
+    }
+    checkPlan(period);
+    long business = accountFor(period.plant, "BUSINESS");
+    Account account = lockAccount(business);
+    long existing = actualFunding(period, business);
+    if (existing == 0 && period.income > 0) {
+      long event =
+          insert(
+              """
+          INSERT INTO ledger_event(kind,settlement_id,created_at)
+          VALUES ('GENERATION_REVENUE',?,UTC_TIMESTAMP(6))
+          """,
+              period.id);
+      applyCash(event, account, period.income);
+    } else if (existing != period.income) {
+      throw new SettlementReconciliationException("Settlement funding reconciliation failed");
+    }
+    jdbc.update(
+        "UPDATE settlement SET status='PROCESSING' WHERE id=? AND status<>'COMPLETED' AND status<>'NO_DIVIDEND'",
+        period.id);
+  }
+
+  private void payOne(Period period, long dividendId) {
+    Dividend item =
+        jdbc.queryForObject(
+            """
+        SELECT id,account_id,scheduled_amount_krw,status FROM dividend WHERE id=? AND settlement_id=?
+        """,
+            (rs, row) -> new Dividend(rs.getLong(1), rs.getLong(2), rs.getLong(3), rs.getString(4)),
+            dividendId,
+            period.id);
+    if (item == null || item.status.equals("PAID")) {
+      return;
+    }
+    long businessId = accountFor(period.plant, "BUSINESS");
+    Account first = lockAccount(Math.min(item.account, businessId));
+    Account second = lockAccount(Math.max(item.account, businessId));
+    Account user = first.id == item.account ? first : second;
+    Account business = first.id == businessId ? first : second;
+    if (!user.kind.equals("USER")
+        || !business.kind.equals("BUSINESS")
+        || item.scheduled <= 0
+        || business.balance < item.scheduled) {
+      throw new IllegalStateException("Invalid dividend payment");
+    }
+    long paid =
+        scalar(
+            "SELECT COALESCE(SUM(paid_amount_krw),0) FROM dividend WHERE settlement_id=? AND status='PAID'",
+            period.id);
+    if (Math.addExact(paid, item.scheduled) > period.income) {
+      throw new IllegalStateException("Payment exceeds this month's funds");
+    }
+    long event =
+        insert(
+            """
+        INSERT INTO ledger_event(kind,dividend_id,created_at)
+        VALUES ('DIVIDEND',?,UTC_TIMESTAMP(6))
+        """,
+            item.id);
+    applyCash(event, business, -item.scheduled);
+    applyCash(event, user, item.scheduled);
+    jdbc.update(
+        """
+        UPDATE dividend SET status='PAID',paid_amount_krw=?,paid_at=UTC_TIMESTAMP(6),failure_code=NULL WHERE id=?
+        """,
+        item.scheduled,
+        item.id);
+  }
+
+  private void finish(Period period) {
+    checkPlan(period);
+    long business = accountFor(period.plant, "BUSINESS");
+    if (actualFunding(period, business) != period.income) {
+      throw new SettlementReconciliationException("Settlement funding reconciliation failed");
+    }
+    long invalid =
+        scalar(
+            """
+        SELECT COUNT(*) FROM dividend d
+        WHERE d.settlement_id=? AND d.scheduled_amount_krw>0 AND (
+          d.status<>'PAID' OR d.paid_amount_krw<>d.scheduled_amount_krw OR
+          2 <> (SELECT COUNT(*) FROM ledger_event e JOIN cash_entry c ON c.event_id=e.id
+            WHERE e.kind='DIVIDEND' AND e.dividend_id=d.id) OR
+          2 <> (SELECT COUNT(*) FROM ledger_event e JOIN cash_entry c ON c.event_id=e.id
+            WHERE e.kind='DIVIDEND' AND e.dividend_id=d.id AND
+             ((c.account_id=d.account_id AND c.delta_krw=d.paid_amount_krw) OR
+              (c.account_id=? AND c.delta_krw=-d.paid_amount_krw))))
+        """,
+            period.id,
+            business);
+    if (invalid != 0) {
+      throw new SettlementReconciliationException("Dividend payment reconciliation failed");
+    }
+    long recipients =
+        scalar(
+            "SELECT COUNT(*) FROM dividend WHERE settlement_id=? AND scheduled_amount_krw>0",
+            period.id);
+    jdbc.update(
+        "UPDATE settlement SET status=?,completed_at=UTC_TIMESTAMP(6) WHERE id=?",
+        recipients == 0 ? "NO_DIVIDEND" : "COMPLETED",
+        period.id);
+  }
+
+  private void checkPlan(Period period) {
+    long scheduled =
+        scalar(
+            "SELECT COALESCE(SUM(scheduled_amount_krw),0) FROM dividend WHERE settlement_id=?",
+            period.id);
+    if (Math.addExact(scheduled, Math.addExact(period.platformAmount, period.remainder))
+        != period.income) {
+      throw new SettlementReconciliationException("Dividend plan reconciliation failed");
+    }
+    long discrepancies =
+        scalar(
+            """
+        SELECT COUNT(*) FROM settlement s WHERE s.id=? AND
+          (CAST(s.total_issued_units AS DECIMAL(38,0))*s.settlement_duration_seconds <>
+            s.platform_unit_seconds + (SELECT COALESCE(SUM(d.holding_unit_seconds),0)
+              FROM dividend d WHERE d.settlement_id=s.id)
+           OR s.platform_allocated_pnl_krw + (SELECT COALESCE(SUM(d.allocated_pnl_krw),0)
+              FROM dividend d WHERE d.settlement_id=s.id) <> s.operating_pnl_krw)
+        """,
+            period.id);
+    if (discrepancies > 0) {
+      throw new SettlementReconciliationException(
+          "Stored settlement snapshot reconciliation failed");
+    }
+  }
+
+  private long actualFunding(Period period, long business) {
+    return scalar(
+        """
+        SELECT COALESCE(SUM(c.delta_krw),0) FROM ledger_event e
+        JOIN cash_entry c ON c.event_id=e.id AND c.account_id=?
+        WHERE e.kind='GENERATION_REVENUE' AND e.settlement_id=?
+        """,
+        business,
+        period.id);
+  }
+
+  private void writeAllocation(Period period, SettlementCalculation.Allocation value) {
+    jdbc.update(
+        """
+        INSERT INTO dividend(settlement_id,account_id,holding_unit_seconds,allocated_smp_revenue_krw,
+          allocated_rec_revenue_krw,allocated_operating_cost_krw,allocated_pnl_krw,
+          scheduled_amount_krw,status)
+        VALUES(?,?,?,?,?,?,?,?,?)
+        """,
+        period.id,
+        value.account(),
+        value.unitSeconds(),
+        value.smp(),
+        value.rec(),
+        value.cost(),
+        value.pnl(),
+        value.scheduled(),
+        value.scheduled() == 0 ? "SKIPPED" : "PENDING");
+  }
+
+  private Period lockPeriod(long id) {
+    return jdbc.queryForObject(
+        """
+        SELECT id,plant_id,settlement_month,period_start_at,period_end_at,cutoff_trade_seq,
+          snapshot_fixed_at,distributable_income_krw,platform_amount_krw,rounding_remainder_krw,status
+        FROM settlement WHERE id=? FOR UPDATE
+        """,
+        (rs, row) ->
+            new Period(
+                rs.getLong(1),
+                rs.getLong(2),
+                rs.getObject(3, LocalDate.class),
+                rs.getObject(4, LocalDateTime.class),
+                rs.getObject(5, LocalDateTime.class),
+                rs.getLong(6),
+                rs.getObject(7) != null,
+                rs.getLong(8),
+                rs.getLong(9),
+                rs.getLong(10),
+                rs.getString(11)),
+        id);
+  }
+
+  private Account lockAccount(long id) {
+    return jdbc.queryForObject(
+        "SELECT id,balance_krw,kind FROM account WHERE id=? FOR UPDATE",
+        (rs, row) -> new Account(rs.getLong(1), rs.getLong(2), rs.getString(3)),
+        id);
+  }
+
+  private long accountFor(long plant, String kind) {
+    return scalar("SELECT id FROM account WHERE plant_id=? AND kind=?", plant, kind);
+  }
+
+  private void applyCash(long event, Account account, long delta) {
+    long balance = Math.addExact(account.balance, delta);
+    jdbc.update(
+        "UPDATE account SET balance_krw=?,updated_at=UTC_TIMESTAMP(6) WHERE id=?",
+        balance,
+        account.id);
+    jdbc.update(
+        """
+        INSERT INTO cash_entry(event_id,account_id,delta_krw,balance_after_krw,created_at)
+        VALUES(?,?,?,?,UTC_TIMESTAMP(6))
+        """,
+        event,
+        account.id,
+        delta,
+        balance);
+  }
+
+  private long scalar(String sql, Object... args) {
+    return jdbc.queryForObject(sql, Long.class, args);
+  }
+
+  private long insert(String sql, long reference) {
+    var key = new GeneratedKeyHolder();
+    jdbc.update(
+        connection -> {
+          var statement = connection.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS);
+          statement.setLong(1, reference);
+          return statement;
+        },
+        key);
+    return key.getKey().longValue();
+  }
+
+  private String manifest(List<InputHour> hours, List<MarketDay> days, Plant plant) {
+    var inputs = new LinkedHashMap<String, Object>();
+    inputs.put("region", plant.region);
+    inputs.put("recWeight", plant.recWeight);
+    inputs.put("monthlyCostKrw", plant.monthlyCost);
+    inputs.put(
+        "hourly",
+        hours.stream()
+            .map(
+                hour ->
+                    List.of(
+                        hour.hour.toString(),
+                        hour.generation,
+                        hour.smp,
+                        hour.generationSource,
+                        hour.smpSource))
+            .toList());
+    inputs.put(
+        "rec",
+        days.stream()
+            .map(
+                day ->
+                    List.of(
+                        day.day.toString(),
+                        day.price == null ? BigDecimal.ZERO : day.price,
+                        day.volume,
+                        day.source))
+            .toList());
+    try {
+      return json.writeValueAsString(inputs);
+    } catch (JsonProcessingException exception) {
+      throw new IllegalStateException("Cannot preserve settlement inputs", exception);
+    }
+  }
+}
